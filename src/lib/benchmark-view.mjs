@@ -13,6 +13,8 @@ export const compactRate = value => new Intl.NumberFormat('en-US', { notation: '
 export const formatDate = value => new Date(value).toISOString().slice(0, 19).replace('T', ' ') + ' UTC';
 export const shortDate = value => new Date(value).toISOString().slice(5, 16).replace('T', ' ').replace('-', '/');
 export const payloadLabel = payload => ({ '64B': '64 B', '1024B': '1 KiB', '16384B': '16 KiB' })[payload] ?? payload;
+/** @param {{ payload?: string, initialEntries?: number }} workload */
+export const workloadLabel = ({ payload, initialEntries }) => initialEntries === undefined ? payloadLabel(payload) : `${formatRate(initialEntries)} entries`;
 
 /** @type {Record<string, string>} */
 export const operationDescriptions = {
@@ -23,11 +25,14 @@ export const operationDescriptions = {
   Get: 'One typed JSON read, including SDK deserialization.',
   Transaction: 'One committed transaction containing ten writes. The whole transaction is one operation.',
   SyncLocal: 'One write followed by a synchronous local sync. The whole pair is one operation.',
+  Insert: 'One typed JSON write to a new Map key.',
+  Overwrite: 'One typed JSON replacement of an existing Map entry.',
+  Remove: 'One Map deletion returning the previous value.',
 };
 
 export function codeLinks(repository, suiteId, harnessSha) {
   const base = `https://github.com/${repository}/blob/${harnessSha}`;
-  return ['counter', 'variable'].includes(suiteId) ? {
+  return ['counter', 'variable', 'map'].includes(suiteId) ? {
     Rust: `${base}/harnesses/rust/src/bin/${suiteId}.rs`,
     Go: `${base}/harnesses/go/${suiteId}.go`,
     Contract: `${base}/contracts/${suiteId}.json`,
@@ -51,7 +56,8 @@ export function buildBenchmarkView(data, docSources) {
       if (!Number.isFinite(time)) throw new Error('Benchmark presentation: invalid measurement time');
       const scenarios = measured.scenarios.map(s => {
         for (const sdk of ['rust', 'go']) toRate(s[sdk].median);
-        return { id: s.scenario_id, operation: s.operation ?? s.scenario_id, ...(s.payload ? { payload: s.payload } : {}), budget: s.budget, rust: s.rust, go: s.go };
+        return { id: s.scenario_id, operation: s.operation ?? s.scenario_id, ...(s.payload ? { payload: s.payload } : {}),
+          ...(s.initial_entries !== undefined ? { initialEntries: s.initial_entries } : {}), budget: s.budget, rust: s.rust, go: s.go };
       });
       return { id: point.entry.run_id, url: point.summary.run_url, time, sources: point.summary.sources,
         harnessSha: point.summary.harness_sha, summaryPath: point.entry.summary.path, scenarios };
@@ -82,12 +88,13 @@ export function makeLines(topic, operation) {
     const current = group.runs.find(r => r.id === group.currentRunId);
     const scenarios = current.scenarios.filter(s => s.operation === operation);
     return scenarios.flatMap((scenario, payloadIndex) => ['rust', 'go'].map(sdk => {
-      const name = `${group.label} · ${sdk === 'rust' ? 'Rust' : 'Go'}${scenario.payload ? ` · ${payloadLabel(scenario.payload)}` : ''}`;
+      const workload = workloadLabel(scenario);
+      const name = `${group.label} · ${sdk === 'rust' ? 'Rust' : 'Go'}${workload ? ` · ${workload}` : ''}`;
       const points = group.runs.flatMap(run => {
         const measured = run.scenarios.find(s => s.id === scenario.id);
         return measured ? [{ name, sdk, rate: toRate(measured[sdk].median), stats: measured[sdk], scenario: measured, run, group, latest: run.id === group.currentRunId }] : [];
       });
-      return { id: `${group.id}/${sdk}/${scenario.id}`, name, sdk, payload: scenario.payload, payloadIndex, environmentIndex,
+      return { id: `${group.id}/${sdk}/${scenario.id}`, name, sdk, payload: scenario.payload, initialEntries: scenario.initialEntries, payloadIndex, environmentIndex,
         runCount: new Set(group.runs.map(r => r.id)).size, points };
     }));
   });

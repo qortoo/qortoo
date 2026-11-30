@@ -2,6 +2,12 @@ import { buildBenchmarkView, codeLinks } from '../../src/lib/benchmark-view.mjs'
 
 const text = value => String(value).replace(/[&<>"'{}|`\[\]\\*_]/g, c => `&#${c.charCodeAt(0)};`).replace(/[\r\n]/g, ' ');
 
+const suiteDescriptions = {
+  counter: 'Core counter operations, from reads to local synchronization.',
+  variable: 'Typed JSON operations by serialized payload size.',
+  map: 'Map insertion, overwrite, lookup, and removal by initial entry count.',
+};
+
 export function renderBenchmarkPage(data, docSources) {
   const view = buildBenchmarkView(data, docSources);
   const lines = ['---', 'title: Performance', 'description: Explore Rust and Go SDK performance across operations, revisions, and environments.', '---',
@@ -18,7 +24,7 @@ export function renderBenchmarkPage(data, docSources) {
   for (const suiteId of [...new Set(view.topics.map(t => t.suiteId))]) {
     const topics = view.topics.filter(t => t.suiteId === suiteId);
     const title = suiteId.charAt(0).toUpperCase() + suiteId.slice(1);
-    lines.push('', `## ${text(title)}`, '', suiteId === 'counter' ? 'Core counter operations, from reads to local synchronization.' : 'Typed JSON operations. Compare all payload sizes in the same graph.', '');
+    lines.push('', `## ${text(title)}`, '', suiteDescriptions[suiteId] ?? '', '');
     for (const topic of topics) {
       const group = topic.groups[0];
       const current = group.runs.find(r => r.id === group.currentRunId);

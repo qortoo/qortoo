@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { useMemo, useState, type KeyboardEvent } from 'react';
-import { codeLinks, formatDate, formatRate, makeLines, operationDescriptions, payloadLabel, runAxis } from '@/lib/benchmark-view.mjs';
+import { codeLinks, formatDate, formatRate, makeLines, operationDescriptions, runAxis, workloadLabel } from '@/lib/benchmark-view.mjs';
 import type { BenchmarkPoint, BenchmarkTopic } from '@/lib/benchmark-types';
 
 const PerformanceChart = dynamic(() => import('./performance-chart'), { ssr: false, loading: () => <p role="status">Loading interactive chart…</p> });
@@ -40,6 +40,7 @@ export function PerformanceTopicClient({ topic, repository, revision }: { topic:
     activate(topic.operations[next]);
   }
 
+  const workloadColumn = topic.suiteId === 'map' ? 'Initial entries' : lines.some(line => line.payload) ? 'Payload' : undefined;
   return <div className="performance">
     <div className="performance-tabs" role="tablist" aria-label={`${topic.suiteId} operations`}>
       {topic.operations.map((value, index) => <button key={value} type="button" role="tab" id={`${topic.id}-tab-${index}`}
@@ -48,22 +49,22 @@ export function PerformanceTopicClient({ topic, repository, revision }: { topic:
     </div>
     <div id={panelId} role="tabpanel" aria-labelledby={`${topic.id}-tab-${topic.operations.indexOf(operation)}`} tabIndex={0}>
       <div className="performance-chart-card">
-        <div className="performance-chart-top"><strong>{operationDescriptions[operation] ?? operation}{lines.some(line => line.payload) && ' Compare all JSON payload sizes.'}</strong><span>op/sec · higher is better<br />Run order · UTC labels</span></div>
+        <div className="performance-chart-top"><strong>{operationDescriptions[operation] ?? operation}{workloadColumn && ` Compare by ${workloadColumn.toLowerCase()}.`}</strong><span>op/sec · higher is better<br />Run order · UTC labels</span></div>
         <p className="performance-note">Default: {primary.label} ({lines[0].runCount} retained runs, the most measured environment). Enable reference lines in the legend. Use the range slider to read dense date and revision labels.</p>
         <PerformanceChart lines={lines} runs={runs} selected={selected} onPoint={setPoint} onVisibility={setVisibility} />
         <div className="performance-chart-hint"><span>Hover for a preview; click for details. R = Rust SHA · G = Go SHA.</span><span>◆ Current eligible result · solid Rust / dashed Go</span></div>
       </div>
       <div className="performance-results-title"><strong>Current eligible results</strong><span>Per environment · measured revisions may differ</span></div>
       <div className="performance-table-scroll" role="region" aria-label={`${topic.suiteId} current results`} tabIndex={0}>
-        <table><caption>{operation}{lines.some(line => line.payload) ? ' · All JSON payloads' : ''} · Converted from latency median</caption>
-          <thead><tr><th>Environment / CPU</th>{lines.some(line => line.payload) && <th>Payload</th>}<th className="number">Rust · op/sec ↑</th><th className="number">Go · op/sec ↑</th><th>Measured at · UTC</th><th>Inspect</th></tr></thead>
+        <table><caption>{operation} · Converted from latency median</caption>
+          <thead><tr><th>Environment / CPU</th>{workloadColumn && <th>{workloadColumn}</th>}<th className="number">Rust · op/sec ↑</th><th className="number">Go · op/sec ↑</th><th>Measured at · UTC</th><th>Inspect</th></tr></thead>
           <tbody>{lines.filter(line => line.sdk === 'rust').map(rust => {
             const r = rust.points.find(p => p.latest)!;
-            const go = lines.find(line => line.sdk === 'go' && line.points[0].group.id === r.group.id && line.payload === rust.payload)!;
+            const go = lines.find(line => line.sdk === 'go' && line.points[0].group.id === r.group.id && line.points[0].scenario.id === r.scenario.id)!;
             const g = go.points.find(p => p.latest)!;
             return <tr key={rust.id} data-series-id={r.group.id} data-run-id={r.run.id}>
               <td>{r.group.label}<span className="performance-tag">{rust.environmentIndex === 0 ? 'Most runs' : 'Reference'}</span><small>{r.group.environment.id} · {rust.runCount} retained {rust.runCount === 1 ? 'run' : 'runs'}</small></td>
-              {lines.some(line => line.payload) && <td>{payloadLabel(rust.payload)}</td>}
+              {workloadColumn && <td>{workloadLabel(rust)}</td>}
               <td className="number">{formatRate(r.rate)}<small>{r.run.sources.rust.sha.slice(0, 7)}</small></td>
               <td className="number">{formatRate(g.rate)}<small>{g.run.sources.go.sha.slice(0, 7)}</small></td>
               <td>{formatDate(r.run.time).replace(' UTC', '')}</td>
@@ -76,7 +77,7 @@ export function PerformanceTopicClient({ topic, repository, revision }: { topic:
         <p>Toggle individual lines, or select any retained measurement to inspect its statistics and sources.</p>
         <div className="performance-visibility">{lines.map(line => <label key={line.id}><input type="checkbox" checked={selected[line.name]} onChange={event => setVisibility(previous => ({ ...previous, [line.name]: event.target.checked }))} />{line.name}</label>)}</div>
         <div className="performance-inspection">
-          <label>Environment / SDK / payload<select aria-label={`${topic.id} measurement line`} value={inspectLine.id} onChange={event => {
+          <label>Environment / SDK{workloadColumn && ` / ${workloadColumn.toLowerCase()}`}<select aria-label={`${topic.id} measurement line`} value={inspectLine.id} onChange={event => {
             const line = lines.find(line => line.id === event.target.value)!;
             setInspectLineId(line.id); setInspectRunId(''); setPoint(line.points.find(p => p.latest));
           }}>{lines.map(line => <option key={line.id} value={line.id}>{line.name}</option>)}</select></label>
