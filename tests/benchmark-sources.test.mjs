@@ -140,6 +140,28 @@ test('Variable retains all payloads as separate SDK lines on a shared run and re
   assert.throws(() => runAxis([...lines, conflicting]), /conflicting revisions/);
 });
 
+test('Map shows distinct Rust and Go series for each initial entry count', () => {
+  const data = collectBenchmarks(fixture().snapshot);
+  const group = data.latest[0];
+  group.seriesId = `official/map/${checksum}`;
+  for (const point of group.points) {
+    const suite = point.summary.suites[0];
+    suite.series_id = group.seriesId;
+    suite.suite_id = 'map';
+    const scenario = suite.scenarios[0];
+    suite.scenarios = [1_000, 10_000, 100_000].map(initial_entries => ({
+      ...structuredClone(scenario), scenario_id: `Insert-${initial_entries}`, operation: 'Insert', initial_entries,
+    }));
+  }
+  group.suite = group.points[0].summary.suites[0];
+  const lines = makeLines(buildBenchmarkView(data, []).topics[0], 'Insert');
+  assert.equal(new Set(lines.map(line => line.name)).size, 6);
+  assert.deepEqual([...new Set(lines.map(line => line.initialEntries))], [1_000, 10_000, 100_000]);
+  assert.match(lines[0].name, /1,000 entries/);
+  assert.match(codeLinks(data.repository, 'map', checksum).Go, /harnesses\/go\/map\.go$/);
+  assert.match(renderBenchmarkPage(data, []).markdown, /by initial entry count/);
+});
+
 test('incompatible contracts render separate topics and workload links pin the measured harness', () => {
   const data = collectBenchmarks(fixture().snapshot);
   const different = structuredClone(data.latest[0]);

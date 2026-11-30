@@ -42,7 +42,7 @@ export default function PerformanceChart({ lines, runs, selected, onPoint, onVis
     const palette = dark ? ['#83b5d2', '#d7a16c', '#b5a3d2', '#82bca5', '#d79d9d', '#c9b27a', '#9caed2', '#d3a0b9', '#c3c18f']
       : ['#517c94', '#b57845', '#9383a6', '#669c89', '#b97575', '#a68b54', '#7e93b9', '#b97c97', '#92934d'];
     const byRun = new Map(runs.map(run => [run.id, run]));
-    const hasPayload = lines.some(line => line.payload);
+    const hasVariants = lines.some(line => line.payload || line.initialEntries !== undefined);
     const option: EChartsCoreOption = {
       animation: false, backgroundColor: 'transparent',
       aria: { enabled: true, description: 'Operations per second by run. Higher is better. Dates are UTC labels; spacing follows run order. Equivalent values and keyboard controls follow this chart.' },
@@ -70,7 +70,7 @@ export default function PerformanceChart({ lines, runs, selected, onPoint, onVis
           data: runs.map(run => { const point = points.get(run.id); return { value: [run.id, point?.rate ?? null], point }; }),
           connectNulls: true, showSymbol: true, showAllSymbol: true, symbol: line.sdk === 'rust' ? 'circle' : 'triangle', symbolSize: 7,
           lineStyle: { width: 2, type: line.sdk === 'rust' ? 'solid' : 'dashed' },
-          itemStyle: { color: palette[(line.environmentIndex * (hasPayload ? 3 : 1) + line.payloadIndex) % palette.length] },
+          itemStyle: { color: palette[(line.environmentIndex * (hasVariants ? 3 : 1) + line.payloadIndex) % palette.length] },
           emphasis: { focus: 'series', scale: 1.5 },
           markPoint: { symbol: 'diamond', symbolSize: 13, label: { show: false },
             data: line.points.filter(point => point.latest).map(point => ({ coord: [point.run.id, point.rate], point })) } };
