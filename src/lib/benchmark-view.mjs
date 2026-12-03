@@ -13,6 +13,7 @@ export const compactRate = value => new Intl.NumberFormat('en-US', { notation: '
 export const formatDate = value => new Date(value).toISOString().slice(0, 19).replace('T', ' ') + ' UTC';
 export const shortDate = value => new Date(value).toISOString().slice(5, 16).replace('T', ' ').replace('-', '/');
 export const payloadLabel = payload => ({ '64B': '64 B', '1024B': '1 KiB', '16384B': '16 KiB' })[payload] ?? payload;
+const cpuLabel = cpu => cpu.replace(/^AMD /, '').replace(/ \d+-Core Processor$/, '');
 /** @param {{ payload?: string, initialEntries?: number }} workload */
 export const workloadLabel = ({ payload, initialEntries }) => initialEntries === undefined ? payloadLabel(payload) : `${formatRate(initialEntries)} entries`;
 
@@ -63,7 +64,7 @@ export function buildBenchmarkView(data, docSources) {
         harnessSha: point.summary.harness_sha, summaryPath: point.entry.summary.path, scenarios };
     });
     if (!runs.some(run => run.id === entry.run_id)) throw new Error('Benchmark presentation: current result missing');
-    topic.groups.push({ id: series.seriesId, label: summary.environment.cpu.replace(/^AMD /, '').replace(/ \d+-Core Processor$/, ''),
+    topic.groups.push({ id: series.seriesId, label: cpuLabel(summary.environment.cpu),
       environment: summary.environment, currentRunId: entry.run_id, runs,
       revisionDifferences: Object.entries(summary.sources).filter(([id, source]) => docSources.find(d => d.id === id)?.sha !== source.sha).map(([id]) => id),
       conditions: { rustc: definition.rustc, go: definition.go, profile: definition.build_profile, features: definition.rust_features,
@@ -98,6 +99,30 @@ export function makeLines(topic, operation) {
         runCount: new Set(group.runs.map(r => r.id)).size, points };
     }));
   });
+}
+
+/** @param {BenchmarkLine[]} lines @returns {BenchmarkLine[]} */
+export function makeChartLines(lines) {
+  const environments = new Map();
+  const trends = new Map();
+  for (const line of lines) {
+    const { group, scenario, run } = line.points[0];
+    // Dependency revisions may change along a trend; original points retain their series and sources.
+    const environmentKey = JSON.stringify([Object.entries(group.environment).sort(), Object.entries(group.conditions).sort(),
+      run.sources.rust.repository, run.sources.go.repository]);
+    if (!environments.has(environmentKey)) environments.set(environmentKey, environments.size);
+    const key = JSON.stringify([environmentKey, line.sdk, scenario.id, line.payload, line.initialEntries, scenario.budget]);
+    if (!trends.has(key)) {
+      const workload = workloadLabel(line);
+      trends.set(key, { ...line, name: `${cpuLabel(group.environment.cpu)} · ${line.sdk === 'rust' ? 'Rust' : 'Go'}${workload ? ` · ${workload}` : ''}`,
+        environmentIndex: environments.get(environmentKey), points: [] });
+    }
+    trends.get(key).points.push(...line.points);
+  }
+  const result = [...trends.values()];
+  return result.map(line => ({ ...line, runCount: new Set(line.points.map(point => point.run.id)).size,
+    name: result.filter(other => other.name === line.name).length > 1
+      ? `${line.name} / ${line.points[0].group.id.split('/').at(-1).slice(0, 12)}` : line.name }));
 }
 
 /** @param {BenchmarkLine[]} lines @returns {import('./benchmark-types').BenchmarkRun[]} */

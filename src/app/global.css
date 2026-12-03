@@ -171,8 +171,8 @@ html > body[data-scroll-locked] { margin-right: 0 !important; --removed-body-scr
 .performance-tooltip strong { display: block; font-size: 21px; letter-spacing: -.5px; }
 .performance-tooltip strong small { font-size: 11px; font-weight: 400; }
 .performance-tooltip small { font-size: 10px; color: var(--color-fd-muted-foreground); }
-.performance-results-title { display: flex; justify-content: space-between; gap: 14px; align-items: start; margin: 22px 0 9px; font-size: .7rem; }
-.performance-results-title span { font-size: .65rem; color: var(--color-fd-muted-foreground); }
+.performance-results > summary { cursor: pointer; margin: 22px 0 9px; font-size: .7rem; }
+.performance-results > summary span { font-size: .65rem; color: var(--color-fd-muted-foreground); }
 .performance-table-scroll { overflow-x: auto; }
 .performance table { width: 100%; border-collapse: collapse; font-size: .7rem; white-space: nowrap; margin: 0; }
 .performance caption { color: var(--color-fd-muted-foreground); text-align: left; font-size: .65rem; padding-bottom: 8px; }

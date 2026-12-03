@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { useMemo, useState, type KeyboardEvent } from 'react';
-import { codeLinks, formatDate, formatRate, makeLines, operationDescriptions, runAxis, workloadLabel } from '@/lib/benchmark-view.mjs';
+import { codeLinks, formatDate, formatRate, makeChartLines, makeLines, operationDescriptions, runAxis, workloadLabel } from '@/lib/benchmark-view.mjs';
 import type { BenchmarkPoint, BenchmarkTopic } from '@/lib/benchmark-types';
 
 const PerformanceChart = dynamic(() => import('./performance-chart'), { ssr: false, loading: () => <p role="status">Loading interactive chart…</p> });
@@ -15,11 +15,11 @@ export function PerformanceTopicClient({ topic, repository, revision }: { topic:
   const [inspectLineId, setInspectLineId] = useState('');
   const [inspectRunId, setInspectRunId] = useState('');
   const lines = useMemo(() => makeLines(topic, operation), [topic, operation]);
+  const chartLines = useMemo(() => makeChartLines(lines), [lines]);
   const runs = useMemo(() => runAxis(lines), [lines]);
-  const selected = useMemo(() => Object.fromEntries(lines.map(line => [line.name, visibility[line.name] ?? line.environmentIndex === 0])), [lines, visibility]);
+  const selected = useMemo(() => Object.fromEntries(chartLines.map(line => [line.name, visibility[line.name] ?? true])), [chartLines, visibility]);
   const inspectLine = lines.find(line => line.id === inspectLineId) ?? lines[0];
   const inspection = inspectLine.points.find(p => p.run.id === inspectRunId) ?? inspectLine.points.find(p => p.latest)!;
-  const primary = topic.groups[0];
   const panelId = `${topic.id}-panel`;
 
   function activate(value: string) {
@@ -41,6 +41,7 @@ export function PerformanceTopicClient({ topic, repository, revision }: { topic:
   }
 
   const workloadColumn = topic.suiteId === 'map' ? 'Initial entries' : lines.some(line => line.payload) ? 'Payload' : undefined;
+  const resultLines = lines.filter(line => line.sdk === 'rust');
   return <div className="performance">
     <div className="performance-tabs" role="tablist" aria-label={`${topic.suiteId} operations`}>
       {topic.operations.map((value, index) => <button key={value} type="button" role="tab" id={`${topic.id}-tab-${index}`}
@@ -50,32 +51,36 @@ export function PerformanceTopicClient({ topic, repository, revision }: { topic:
     <div id={panelId} role="tabpanel" aria-labelledby={`${topic.id}-tab-${topic.operations.indexOf(operation)}`} tabIndex={0}>
       <div className="performance-chart-card">
         <div className="performance-chart-top"><strong>{operationDescriptions[operation] ?? operation}{workloadColumn && ` Compare by ${workloadColumn.toLowerCase()}.`}</strong><span>op/sec · higher is better<br />Run order · UTC labels</span></div>
-        <p className="performance-note">Default: {primary.label} ({lines[0].runCount} retained runs, the most measured environment). Enable reference lines in the legend. Use the range slider to read dense date and revision labels.</p>
-        <PerformanceChart lines={lines} runs={runs} selected={selected} onPoint={setPoint} onVisibility={setVisibility} />
-        <div className="performance-chart-hint"><span>Hover for a preview; click for details. R = Rust SHA · G = Go SHA.</span><span>◆ Current eligible result · solid Rust / dashed Go</span></div>
+        <p className="performance-note">All environments are shown by default. Toggle individual lines in the legend. Use the range slider to read dense date and revision labels.</p>
+        <p className="performance-note">Lines connect measurements with matching environment, toolchain, build settings, and workload across gaps and dependency revisions. Tables and details retain the original experiment series.</p>
+        <PerformanceChart lines={chartLines} runs={runs} selected={selected} onPoint={setPoint} onVisibility={setVisibility} />
+        <div className="performance-chart-hint"><span>Hover for a preview; click for details. R = Rust SHA · G = Go SHA.</span><span>◆ Current result per original series · solid Rust / dashed Go</span></div>
       </div>
-      <div className="performance-results-title"><strong>Current eligible results</strong><span>Per environment · measured revisions may differ</span></div>
-      <div className="performance-table-scroll" role="region" aria-label={`${topic.suiteId} current results`} tabIndex={0}>
-        <table><caption>{operation} · Converted from latency median</caption>
-          <thead><tr><th>Environment / CPU</th>{workloadColumn && <th>{workloadColumn}</th>}<th className="number">Rust · op/sec ↑</th><th className="number">Go · op/sec ↑</th><th>Measured at · UTC</th><th>Inspect</th></tr></thead>
-          <tbody>{lines.filter(line => line.sdk === 'rust').map(rust => {
-            const r = rust.points.find(p => p.latest)!;
-            const go = lines.find(line => line.sdk === 'go' && line.points[0].group.id === r.group.id && line.points[0].scenario.id === r.scenario.id)!;
-            const g = go.points.find(p => p.latest)!;
-            return <tr key={rust.id} data-series-id={r.group.id} data-run-id={r.run.id}>
-              <td>{r.group.label}<span className="performance-tag">{rust.environmentIndex === 0 ? 'Most runs' : 'Reference'}</span><small>{r.group.environment.id} · {rust.runCount} retained {rust.runCount === 1 ? 'run' : 'runs'}</small></td>
-              {workloadColumn && <td>{workloadLabel(rust)}</td>}
-              <td className="number">{formatRate(r.rate)}<small>{r.run.sources.rust.sha.slice(0, 7)}</small></td>
-              <td className="number">{formatRate(g.rate)}<small>{g.run.sources.go.sha.slice(0, 7)}</small></td>
-              <td>{formatDate(r.run.time).replace(' UTC', '')}</td>
-              <td><button type="button" onClick={() => setPoint(r)} aria-label={`Inspect ${rust.name}`}>Rust</button> <button type="button" onClick={() => setPoint(g)} aria-label={`Inspect ${go.name}`}>Go</button></td>
-            </tr>;
-          })}</tbody>
-        </table>
-      </div>
+      <details className="performance-results">
+        <summary><strong>Current eligible results</strong> <span>({resultLines.length} rows)</span></summary>
+        <p className="performance-note">Per experiment series · measured revisions may differ.</p>
+        <div className="performance-table-scroll" role="region" aria-label={`${topic.suiteId} current results`} tabIndex={0}>
+          <table><caption>{operation} · Converted from latency median</caption>
+            <thead><tr><th>Environment / CPU</th>{workloadColumn && <th>{workloadColumn}</th>}<th className="number">Rust · op/sec ↑</th><th className="number">Go · op/sec ↑</th><th>Measured at · UTC</th><th>Inspect</th></tr></thead>
+            <tbody>{resultLines.map(rust => {
+              const r = rust.points.find(p => p.latest)!;
+              const go = lines.find(line => line.sdk === 'go' && line.points[0].group.id === r.group.id && line.points[0].scenario.id === r.scenario.id)!;
+              const g = go.points.find(p => p.latest)!;
+              return <tr key={rust.id} data-series-id={r.group.id} data-run-id={r.run.id}>
+                <td>{r.group.label}<span className="performance-tag">{rust.environmentIndex === 0 ? 'Most runs' : 'Reference'}</span><small>{r.group.environment.id} · {rust.runCount} retained {rust.runCount === 1 ? 'run' : 'runs'}</small></td>
+                {workloadColumn && <td>{workloadLabel(rust)}</td>}
+                <td className="number">{formatRate(r.rate)}<small>{r.run.sources.rust.sha.slice(0, 7)}</small></td>
+                <td className="number">{formatRate(g.rate)}<small>{g.run.sources.go.sha.slice(0, 7)}</small></td>
+                <td>{formatDate(r.run.time).replace(' UTC', '')}</td>
+                <td><button type="button" onClick={() => setPoint(r)} aria-label={`Inspect ${rust.name}`}>Rust</button> <button type="button" onClick={() => setPoint(g)} aria-label={`Inspect ${go.name}`}>Go</button></td>
+              </tr>;
+            })}</tbody>
+          </table>
+        </div>
+      </details>
       <details className="performance-history"><summary>Keyboard controls & measurement history</summary>
         <p>Toggle individual lines, or select any retained measurement to inspect its statistics and sources.</p>
-        <div className="performance-visibility">{lines.map(line => <label key={line.id}><input type="checkbox" checked={selected[line.name]} onChange={event => setVisibility(previous => ({ ...previous, [line.name]: event.target.checked }))} />{line.name}</label>)}</div>
+        <div className="performance-visibility">{chartLines.map(line => <label key={line.id}><input type="checkbox" checked={selected[line.name]} onChange={event => setVisibility(previous => ({ ...previous, [line.name]: event.target.checked }))} />{line.name}</label>)}</div>
         <div className="performance-inspection">
           <label>Environment / SDK{workloadColumn && ` / ${workloadColumn.toLowerCase()}`}<select aria-label={`${topic.id} measurement line`} value={inspectLine.id} onChange={event => {
             const line = lines.find(line => line.id === event.target.value)!;
