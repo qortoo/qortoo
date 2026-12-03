@@ -22,11 +22,18 @@ The public Performance page must reference the same data commit.
 ## Reading results
 
 Counter and Variable each offer operation tabs. Variable compares its serialized
-JSON payload sizes in one chart. The environment with the most retained official
-runs is enabled initially; reference environments can be enabled in the legend.
-Ties use the latest eligible measurement date, then the series ID. CPU, OS,
+JSON payload sizes in one chart. All environments are enabled initially;
+individual lines can be toggled in the legend. Environments are ordered by
+retained official run count, then latest eligible measurement date and series ID. CPU, OS,
 toolchain, build settings, SDK path, and payload retain separate lines. Different
 workload contracts or measurement protocols render separate charts.
+
+Chart lines connect matching environments and workloads across missing runs and
+dependency revisions. Every point retains its original experiment series,
+statistics, and source links. Current-value tables and measurement selectors
+remain separate by original series.
+Current-value tables are collapsed initially. Each summary shows the row count;
+expand it to view all results and inspect a measurement.
 
 Charts and current-value tables display `op/sec`, where higher is better:
 `1,000,000,000 / median_ns_per_op`, calculated before rounding. This is the inverse
@@ -42,9 +49,10 @@ Hover previews a point, and clicking retains its details. Keyboard controls and
 measurement selectors provide the same information without hovering. Tabs support
 arrow keys, Home, and End. Charts follow the document theme and container size.
 
-Diamonds mark publisher-selected current results. SDK ancestry selects the
+Diamonds mark publisher-selected current results for each original experiment
+series, so a connected line can contain multiple diamonds. SDK ancestry selects the
 current result; run completion order does not override that choice. Descriptions
-link to the default environment's current Rust/Go workload code and contract,
+link to the most measured environment's current Rust/Go workload code and contract,
 pinned to its measured harness commit. Individual measurement details retain
 their own pinned code links, raw samples, execution logs, source commits, and
 conditions. Hosted-runner variation means small differences alone are not proof

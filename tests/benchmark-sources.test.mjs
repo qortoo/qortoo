@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { collectBenchmarks, digest, benchmarkProvenance } from '../scripts/lib/benchmark-sources.mjs';
 import { renderBenchmarkPage } from '../scripts/lib/benchmark-page.mjs';
-import { buildBenchmarkView, codeLinks, escapeHtml, makeLines, runAxis, shortDate, toRate } from '../src/lib/benchmark-view.mjs';
+import { buildBenchmarkView, codeLinks, escapeHtml, makeChartLines, makeLines, runAxis, shortDate, toRate } from '../src/lib/benchmark-view.mjs';
 import { verifyBuild } from '../scripts/lib/docs-automation.mjs';
 import { gitSnapshot } from '../scripts/lib/benchmark-sources.mjs';
 import { execFileSync } from 'node:child_process';
@@ -115,6 +115,63 @@ test('most measured environment precedes newer reference environments and retain
   assert.equal(lines[0].points[0].stats.stddev, 5);
 });
 
+test('chart lines connect matching environments across series while preserving every original measurement', () => {
+  const topic = buildBenchmarkView(collectBenchmarks(fixture().snapshot), []).topics[0];
+  const original = topic.groups[0];
+  original.runs[1].id = '3-1';
+  const later = structuredClone(original);
+  later.id = `official/counter/${'e'.repeat(64)}`;
+  later.label = 'test CPU / later dependencies';
+  later.environment = Object.fromEntries(Object.entries(later.environment).reverse());
+  later.runs = [later.runs[0]];
+  later.runs[0].id = later.currentRunId = '5-1';
+  later.runs[0].sources.rust.sha = 'f'.repeat(40);
+  const otherCPU = structuredClone(later);
+  otherCPU.id = `official/counter/${'f'.repeat(64)}`;
+  otherCPU.environment.cpu = otherCPU.label = 'another CPU';
+  otherCPU.runs[0].id = otherCPU.currentRunId = '2-1';
+  topic.groups.push(later, otherCPU);
+  const lines = makeLines(topic, 'IncreaseBy');
+  const before = structuredClone(lines);
+  const chart = makeChartLines(lines);
+  assert.equal(lines.length, 6);
+  assert.equal(chart.length, 4);
+  assert.deepEqual(chart[0].points.map(point => point.run.id), ['1-1', '3-1', '5-1']);
+  assert.deepEqual(runAxis(chart).map(run => run.id), ['1-1', '2-1', '3-1', '5-1']);
+  assert.equal(chart[0].runCount, 3);
+  assert.equal(chart[0].name, 'test CPU · Rust');
+  assert.equal(chart[0].points.filter(point => point.latest).length, 2);
+  assert.strictEqual(chart[0].points[0], lines[0].points[0]);
+  assert.strictEqual(chart[0].points[2], lines[2].points[0]);
+  assert.strictEqual(chart[0].points[2].group, later);
+  assert.equal(chart[0].points[2].run.sources.rust.sha, 'f'.repeat(40));
+  assert.deepEqual(lines, before);
+  assert.equal(chart.flatMap(line => line.points).length, lines.flatMap(line => line.points).length);
+  assert.equal(chart[0].environmentIndex, chart[1].environmentIndex);
+  assert.notEqual(chart[0].environmentIndex, chart[2].environmentIndex);
+});
+
+test('chart lines keep environment, toolchain, build, contract, source repository and workload differences separate', () => {
+  const topic = buildBenchmarkView(collectBenchmarks(fixture().snapshot), []).topics[0];
+  for (const change of [
+    ...['cpu', 'os', 'arch', 'runner', 'id'].map(key => group => { group.environment[key] = 'different'; }),
+    ...['rustc', 'go', 'profile', 'contractId', 'contractSha', 'protocol'].map(key => group => { group.conditions[key] = 'different'; }),
+    group => { group.conditions.features = ['different']; },
+    group => { group.runs[0].sources.rust.repository = 'https://github.com/other/rust'; },
+    group => { group.runs[0].sources.go.repository = 'https://github.com/other/go'; },
+    group => { group.runs[0].scenarios[0].payload = '1024B'; },
+    group => { group.runs[0].scenarios[0].initialEntries = 1000; },
+    group => { group.runs[0].scenarios[0].budget += 1; },
+  ]) {
+    const different = structuredClone(topic.groups[0]);
+    different.id = `official/counter/${'e'.repeat(64)}`;
+    change(different);
+    const chart = makeChartLines(makeLines({ ...topic, groups: [topic.groups[0], different] }, 'IncreaseBy'));
+    assert.equal(chart.length, 4);
+    assert.equal(new Set(chart.map(line => line.name)).size, 4);
+  }
+});
+
 test('Variable retains all payloads as separate SDK lines on a shared run and revision axis', () => {
   const data = collectBenchmarks(fixture().snapshot);
   const group = data.latest[0];
@@ -132,6 +189,7 @@ test('Variable retains all payloads as separate SDK lines on a shared run and re
   assert.equal(new Set(lines.map(line => line.id)).size, 6);
   assert.equal(new Set(lines.map(line => line.name)).size, 6);
   assert.deepEqual([...new Set(lines.map(line => line.payload))], ['64B', '1024B', '16384B']);
+  assert.equal(makeChartLines(lines).length, 6);
   const axis = runAxis(lines);
   assert.equal(axis.length, 2);
   assert.equal(axis[0].sources.rust.sha, 'c'.repeat(40));
@@ -157,6 +215,7 @@ test('Map shows distinct Rust and Go series for each initial entry count', () =>
   const lines = makeLines(buildBenchmarkView(data, []).topics[0], 'Insert');
   assert.equal(new Set(lines.map(line => line.name)).size, 6);
   assert.deepEqual([...new Set(lines.map(line => line.initialEntries))], [1_000, 10_000, 100_000]);
+  assert.equal(makeChartLines(lines).length, 6);
   assert.match(lines[0].name, /1,000 entries/);
   assert.match(codeLinks(data.repository, 'map', checksum).Go, /harnesses\/go\/map\.go$/);
   assert.match(renderBenchmarkPage(data, []).markdown, /by initial entry count/);

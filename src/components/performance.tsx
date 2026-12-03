@@ -8,7 +8,7 @@ export function PerformanceOverview() {
   const suites = [...new Set(view.topics.map(topic => topic.suiteId))];
   return <div className="performance-overview">
     <div><small>Benchmark topics</small><strong>{suites.length}</strong><span>{suites.map(suite => suite[0].toUpperCase() + suite.slice(1)).join(' · ')}</span></div>
-    <div><small>CPU profiles</small><strong>{new Set(groups.map(group => group.environment.cpu)).size}</strong><span>Most measured environment enabled</span></div>
+    <div><small>CPU profiles</small><strong>{new Set(groups.map(group => group.environment.cpu)).size}</strong><span>All environments enabled</span></div>
     <div><small>Retained official runs</small><strong>{new Set(groups.flatMap(group => group.runs.map(run => run.id))).size}</strong><span>Fixed snapshot · full available history</span></div>
   </div>;
 }
