@@ -1,14 +1,14 @@
 import { execFileSync } from 'node:child_process';
 import { withSnapshot } from './lib/api-sources.mjs';
 import { createHash } from 'node:crypto';
-import { cp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import sourceConfig from '../docs-sources.json' with { type: 'json' };
 import siteConfig from '../site.config.json' with { type: 'json' };
 import { analyzeDocument, documentUrl, transformDocument, walk } from './lib/documents.mjs';
 import { git, loadSources, loadDeveloperSource, readSource } from './lib/sdk-sources.mjs';
 import { benchmarkProvenance, collectBenchmarks, gitSnapshot } from './lib/benchmark-sources.mjs';
-import { renderBenchmarkPage } from './lib/benchmark-page.mjs';
+import { renderBenchmarkPage, renderSnapshotResults } from './lib/benchmark-page.mjs';
 
 const root = path.resolve(import.meta.dirname, '..');
 const content = path.join(root, 'content/docs');
@@ -88,9 +88,14 @@ manifest.benchmarks = benchmarkProvenance(benchmarkData);
 const expectedBenchmarks = manifest.automation?.inputs.benchmarks;
 if (expectedBenchmarks && (expectedBenchmarks.revision !== manifest.benchmarks.revision || expectedBenchmarks.indexSha256 !== manifest.benchmarks.indexSha256)) throw new Error('Benchmark snapshot differs from resolved inputs');
 const performance = renderBenchmarkPage(benchmarkData, manifest.sources);
-await writeFile(path.join(content, 'performance.mdx'), performance.markdown);
+const snapshotStudy = path.join(root, 'site-content/performance');
+const snapshotMarkdown = await readFile(path.join(snapshotStudy, 'snapshot.md'), 'utf8');
+await writeFile(path.join(content, 'performance.mdx'),
+  performance.markdown + '\n## Snapshot\n\n' + renderSnapshotResults(benchmarkData) + snapshotMarkdown);
 await mkdir(path.join(generated, 'benchmarks'), { recursive: true });
 for (const asset of performance.assets) await writeFile(path.join(generated, asset.file), asset.content);
+const snapshotBundle = 'snapshot-2026-12-05.zip';
+await cp(path.join(snapshotStudy, snapshotBundle), path.join(generated, 'benchmarks', snapshotBundle));
 await writeFile(path.join(generated, 'benchmarks.json'), json(manifest.benchmarks));
 await writeFile(path.join(generated, 'sources.json'), json(manifest));
 console.log(json({ mode: manifest.mode, sources: manifest.sources.map(({ files, ...s }) => ({ ...s, documents: files.length })), assets: manifest.assets.length }));

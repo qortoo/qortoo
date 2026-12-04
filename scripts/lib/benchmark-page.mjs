@@ -46,3 +46,39 @@ export function renderBenchmarkPage(data, docSources) {
     '## Provenance', '', `[Snapshot and immutable bundles](https://github.com/${data.repository}/tree/${data.revision}) · [Published data manifest](/generated/benchmarks.json). Raw samples, execution logs, measurement conditions, and pinned workload sources remain available in measurement details.`, '');
   return { markdown: lines.join('\n') + '\n', assets: [{ file: 'benchmarks/view.json', content: JSON.stringify(view).replaceAll('<', '\\u003c') + '\n' }] };
 }
+
+const snapshotWorkloads = {
+  'Counter-wide': 'Counter, wide value, uncompressed',
+  'Variable-1MiB': 'Variable, 1 MiB of pseudorandom JSON',
+  'Map-0-deletions': 'Map, 0 deletion records',
+  'Map-10000-deletions': 'Map, 10,000 deletion records',
+};
+
+export function renderSnapshotResults(data) {
+  const series = data.latest.filter(({ suite }) => suite.suite_id === 'snapshot');
+  if (!series.length) return '';
+  const lines = ['### Official new subscription results', '',
+    'One Rust SDK reader subscribes through in-process LocalConnectivity. Median sync time includes server snapshot creation and client restoration. The frame size is the complete encoded snapshot in bytes. Map cases both contain 10,000 live keys. Bitcode is used throughout, with Zstd1 enabled for Variable and Map.', ''];
+  const formatBytes = new Intl.NumberFormat('en-US');
+  const resultRow = result => `${text(snapshotWorkloads[result.scenario_id] ?? result.scenario_id)} | ${(result.rust.median / 1e6).toFixed(3)} | ${formatBytes.format(result.frame_bytes)}`;
+  for (const { suite, summary, entry, points } of series) {
+    const base = `https://github.com/${data.repository}/blob/${data.revision}`;
+    lines.push(`#### ${text(summary.environment.cpu)} · ${text(summary.environment.id ?? summary.environment.runner)} · ${suite.series_id.split('/').at(-1).slice(0, 8)}`, '',
+      `Measured on ${summary.completed_at_utc.slice(0, 10)} UTC with Rust SDK \`${summary.sources.rust.sha.slice(0, 7)}\`. [Run](${entry.run_url}) · [Summary](${base}/${entry.summary.path}) · [Raw samples](${base}/runs/${entry.run_id}/raw.tar.gz) · [Contract](https://github.com/${data.repository}/blob/${summary.harness_sha}/contracts/snapshot.json)`, '',
+      '| Fixture | Median sync (ms) | Frame (B) |', '| --- | ---: | ---: |',
+      ...suite.scenarios.map(result => `| ${resultRow(result)} |`), '');
+    const history = points.filter(point => point.entry.run_id !== entry.run_id).toReversed();
+    if (history.length) {
+      lines.push('<details>', '<summary>Earlier runs in this series</summary>', '',
+        '| Run | Rust SDK | Fixture | Median sync (ms) | Frame (B) |', '| --- | --- | --- | ---: | ---: |');
+      for (const point of history) {
+        const previous = point.summary.suites.find(item => item.series_id === suite.series_id);
+        for (const result of previous.scenarios) {
+          lines.push(`| [${point.summary.completed_at_utc.slice(0, 10)}](${point.entry.run_url}) | ${point.summary.sources.rust.sha.slice(0, 7)} | ${resultRow(result)} |`);
+        }
+      }
+      lines.push('', '</details>', '');
+    }
+  }
+  return lines.join('\n') + '\n';
+}
