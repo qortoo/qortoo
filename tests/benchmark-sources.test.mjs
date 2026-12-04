@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { collectBenchmarks, digest, benchmarkProvenance } from '../scripts/lib/benchmark-sources.mjs';
-import { renderBenchmarkPage } from '../scripts/lib/benchmark-page.mjs';
+import { renderBenchmarkPage, renderSnapshotResults } from '../scripts/lib/benchmark-page.mjs';
 import { buildBenchmarkView, codeLinks, escapeHtml, makeChartLines, makeLines, runAxis, shortDate, toRate } from '../src/lib/benchmark-view.mjs';
 import { verifyBuild } from '../scripts/lib/docs-automation.mjs';
 import { gitSnapshot } from '../scripts/lib/benchmark-sources.mjs';
@@ -13,7 +13,7 @@ import path from 'node:path';
 const revision = 'a'.repeat(40), checksum = 'b'.repeat(64);
 const seriesId = `official/counter/${checksum}`;
 const json = value => Buffer.from(JSON.stringify(value));
-function fixture({ empty = false, amend = () => {} } = {}) {
+function fixture({ empty = false, amend = () => {}, series = seriesId } = {}) {
   const sources = { rust: { repository: 'https://github.com/qortoo/qortoo-rs.git', sha: 'c'.repeat(40) }, go: { repository: 'https://github.com/qortoo/qortoo-go.git', sha: 'd'.repeat(40) } };
   const environment = { cpu: 'test CPU', os: 'test OS', arch: 'x86_64', runner: 'fixture', id: 'test' };
   const metric = { id: 'latency', unit: 'ns/op', direction: 'smaller' };
@@ -30,16 +30,33 @@ function fixture({ empty = false, amend = () => {} } = {}) {
     const manifest = { ...common, files_sha256: { 'summary.json': digest(bytes) } };
     records.set(`runs/${run_id}/summary.json`, bytes);
     records.set(`runs/${run_id}/manifest.json`, json(manifest));
-    return { schema_version: 1, run_id, run_url, sources, channel: 'official', eligible_for_latest: true, series_ids: [seriesId], summary: { path: `runs/${run_id}/summary.json`, sha256: digest(bytes) }, manifest: { path: `runs/${run_id}/manifest.json`, sha256: digest(json(manifest)) } };
+    return { schema_version: 1, run_id, run_url, sources, channel: 'official', eligible_for_latest: true, series_ids: [series], summary: { path: `runs/${run_id}/summary.json`, sha256: digest(bytes) }, manifest: { path: `runs/${run_id}/manifest.json`, sha256: digest(json(manifest)) } };
   });
   // A later-completed request need not own latest: selection is the publisher's job.
   const shard = json({ schema_version: 1, runs: empty ? {} : Object.fromEntries(entries.map(e => [e.run_id, e])) });
   records.set('index/2026-01.json', shard);
-  records.set('index.json', json({ schema_version: 1, shards: { '2026-01': digest(shard) }, latest: empty ? {} : { [seriesId]: entries[0] } }));
+  records.set('index.json', json({ schema_version: 1, shards: { '2026-01': digest(shard) }, latest: empty ? {} : { [series]: entries[0] } }));
   records.set(`requests/go-${sources.go.sha}.json`, json({ schema_version: 1, event: { kind: 'sdk-main', component: 'go', sha: sources.go.sha }, active_attempt: '3-1', status: 'failed' }));
   const snapshot = { revision, files: [...records.keys()], read: file => { assert.ok(records.has(file), file); return records.get(file); } };
   return { snapshot, records, sources };
 }
+
+test('official snapshot history preserves its publisher-selected result and native units', () => {
+  const series = `official/snapshot/${checksum}`;
+  const { snapshot } = fixture({ series, amend(summary, n) {
+    const [suite] = summary.suites;
+    Object.assign(suite, { suite_id: 'snapshot', series_id: series, contract_id: 'snapshot/v1', metric: { ...suite.metric, unit: 'ns/sync' } });
+    suite.series_definition.suite = { id: 'snapshot', metric: suite.metric, implementations: { rust: {} } };
+    const [{ rust }] = suite.scenarios;
+    suite.scenarios = [{ scenario_id: 'Map-10000-deletions', budget: 1, rust: { ...rust, median: n * 1e6 }, frame_bytes: n * 12345 }];
+  } });
+  const data = collectBenchmarks(snapshot);
+  assert.equal(buildBenchmarkView(data, []).topics.length, 0);
+  const page = renderSnapshotResults(data);
+  assert.match(page, /Map, 10,000 deletion records \| 1\.000 \| 12,345/);
+  assert.match(page, /Earlier runs in this series/);
+  assert.match(page, /Map, 10,000 deletion records \| 2\.000 \| 24,690/);
+});
 
 test('fixed snapshot verifies bundles, retains publisher latest and separates failure status', () => {
   const { snapshot } = fixture();

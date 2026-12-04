@@ -65,9 +65,19 @@ export function collectBenchmarks(snapshot) {
       // Series digests use Python canonical JSON; do not reserialize them with JS number formatting.
       require(['smaller', 'bigger'].includes(suite.metric?.direction) && typeof suite.metric.unit === 'string', 'invalid metric');
       require(Array.isArray(suite.scenarios) && suite.scenarios.length > 0, 'missing scenarios');
-      for (const scenario of suite.scenarios) for (const id of ['rust', 'go']) {
-        const stats = scenario[id];
-        require(typeof scenario.scenario_id === 'string' && stats?.count === 10 && ['median', 'mean', 'min', 'max', 'stddev', 'p95'].every(k => Number.isFinite(stats[k]) && stats[k] >= 0), 'invalid full measurement');
+      const snapshot = suite.suite_id === 'snapshot';
+      if (snapshot) {
+        require(suite.metric.unit === 'ns/sync' && suite.metric.direction === 'smaller', 'invalid snapshot metric');
+        require(equal(Object.keys(suite.series_definition.suite.implementations ?? {}), ['rust']), 'invalid snapshot implementations');
+      }
+      for (const scenario of suite.scenarios) {
+        if (snapshot) {
+          require(Number.isSafeInteger(scenario.frame_bytes) && scenario.frame_bytes > 24 && scenario.rust?.median > 0 && scenario.go === undefined, 'invalid snapshot result');
+        }
+        for (const id of snapshot ? ['rust'] : ['rust', 'go']) {
+          const stats = scenario[id];
+          require(typeof scenario.scenario_id === 'string' && stats?.count === 10 && ['median', 'mean', 'min', 'max', 'stddev', 'p95'].every(k => Number.isFinite(stats[k]) && stats[k] >= 0), 'invalid full measurement');
+        }
       }
     }
     return { entry, summary };
