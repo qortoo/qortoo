@@ -1,7 +1,7 @@
 export type SDK = 'rust' | 'go';
 export type Source = { repository: string; sha: string };
 export type Statistics = { count: number; median: number; mean: number; min: number; max: number; p95: number; stddev: number };
-export type Scenario = { id: string; operation: string; payload?: string; initialEntries?: number; budget: number; rust: Statistics; go: Statistics };
+export type Scenario = { id: string; operation: string; payload?: string; initialEntries?: number; mode?: string; previousContractSha?: string; outputBytes?: number; budget: number; rust: Statistics; go: Statistics };
 export type BenchmarkRun = {
   id: string; url: string; time: number; sources: Record<SDK, Source>;
   harnessSha: string; summaryPath: string; scenarios: Scenario[];
@@ -18,6 +18,6 @@ export type BenchmarkPoint = {
   run: BenchmarkRun; group: BenchmarkGroup; latest: boolean;
 };
 export type BenchmarkLine = {
-  id: string; name: string; sdk: SDK; payload?: string; initialEntries?: number; payloadIndex: number; environmentIndex: number;
+  id: string; name: string; sdk: SDK; payload?: string; initialEntries?: number; mode?: string; payloadIndex: number; environmentIndex: number;
   runCount: number; points: BenchmarkPoint[];
 };

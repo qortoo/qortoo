@@ -3,9 +3,9 @@ import { buildBenchmarkView, codeLinks } from '../../src/lib/benchmark-view.mjs'
 const text = value => String(value).replace(/[&<>"'{}|`\[\]\\*_]/g, c => `&#${c.charCodeAt(0)};`).replace(/[\r\n]/g, ' ');
 
 const suiteDescriptions = {
-  counter: 'Core counter operations, from reads to local synchronization.',
+  counter: 'Local Counter operations and JSON output.',
   variable: 'Typed JSON operations by serialized payload size.',
-  map: 'Map insertion, overwrite, lookup, and removal by initial entry count.',
+  map: 'Map operations by initial entry count. Put alternates inserts and overwrites in equal proportion.',
 };
 
 export function renderBenchmarkPage(data, docSources) {
@@ -26,11 +26,11 @@ export function renderBenchmarkPage(data, docSources) {
     const title = suiteId.charAt(0).toUpperCase() + suiteId.slice(1);
     lines.push('', `## ${text(title)}`, '', suiteDescriptions[suiteId] ?? '', '');
     for (const topic of topics) {
-      const group = topic.groups[0];
+      const group = topic.groups.find(g => g.conditions.contractId === `${suiteId}/v2`) ?? topic.groups[0];
       const current = group.runs.find(r => r.id === group.currentRunId);
       if (topics.length > 1) lines.push(`### Contract ${text(group.conditions.contractId)} · ${group.conditions.contractSha.slice(0, 8)}`, '');
-      const links = Object.entries(codeLinks(data.repository, suiteId, current.harnessSha)).map(([label, url]) => `[${label === 'Contract' ? 'Measurement contract' : label + ' workload'}](${url})`).join(' · ');
-      lines.push(`Benchmark code for the most measured environment's current result (harness [${current.harnessSha.slice(0, 7)}](https://github.com/${data.repository}/commit/${current.harnessSha})): ${links}. Each measurement's details link to its own measured code.`, '');
+      const links = Object.entries(codeLinks(data.repository, suiteId, current.harnessSha, group.conditions.contractId)).map(([label, url]) => `[${label === 'Contract' ? 'Measurement contract' : label + ' workload'}](${url})`).join(' · ');
+      lines.push(`Benchmark code for the selected result (harness [${current.harnessSha.slice(0, 7)}](https://github.com/${data.repository}/commit/${current.harnessSha})): ${links}. Each measurement's details link to its own measured code.`, '');
       const differences = topic.groups.filter(g => g.revisionDifferences.length);
       if (differences.length) lines.push(`**Revision difference:** Some measured SDK revisions differ from the documentation in this build. Each result identifies its measured Rust and Go commits.`, '');
       lines.push(`<PerformanceTopic topicId="${topic.id}" />`, '');
@@ -38,10 +38,10 @@ export function renderBenchmarkPage(data, docSources) {
   }
   lines.push('## How to read these results', '',
     '- **Rates:** op/sec = 1,000,000,000 / latency median in ns/op, computed before rounding. This is not a concurrent-load capacity test or a median of per-round throughput values.',
-    '- **One operation:** Transaction includes ten writes and a commit. SyncLocal includes one write and one synchronous local sync. BuildCounter includes construction and release. Variable payload sizes are serialized JSON bytes.',
+    '- **One operation:** Transaction includes ten writes and a commit. ToJSON includes serialization to JSON bytes. Variable payload sizes are serialized JSON bytes.',
     '- **Variation:** Original statistics describe ten measured round means; warmup is excluded. Standard deviation stays in ns/op in the details. It is not a confidence interval or per-request tail latency.',
     '- **History:** Labels show short UTC measurement dates and measured Rust/Go revisions. Equal spacing follows run identity, not elapsed time. Expand the range slider to inspect dense labels. Exact run IDs remain in hover and details.',
-    '- **Comparison:** Every environment, compiler, build, and SDK path retains a separate line. Lines connect matching workloads across gaps and dependency revisions; tables and details retain the original experiment series. Only matching workload contracts share a chart. Small changes or differences between environments alone do not establish a regression.',
+    '- **Comparison:** Every environment, compiler, build, and SDK path retains a separate line. Lines connect matching workloads across gaps and dependency revisions; tables and details retain the original experiment series. Equivalent workloads can share a trend across contract versions. Small changes or differences between environments alone do not establish a regression.',
     '- **Current values:** Diamonds mark publisher-selected eligible results for each original experiment series. SDK ancestry determines current values; the last completed run does not necessarily replace them.', '',
     '## Provenance', '', `[Snapshot and immutable bundles](https://github.com/${data.repository}/tree/${data.revision}) · [Published data manifest](/generated/benchmarks.json). Raw samples, execution logs, measurement conditions, and pinned workload sources remain available in measurement details.`, '');
   return { markdown: lines.join('\n') + '\n', assets: [{ file: 'benchmarks/view.json', content: JSON.stringify(view).replaceAll('<', '\\u003c') + '\n' }] };
