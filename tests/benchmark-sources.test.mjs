@@ -53,6 +53,7 @@ test('official snapshot history preserves its publisher-selected result and nati
   const data = collectBenchmarks(snapshot);
   assert.equal(buildBenchmarkView(data, []).topics.length, 0);
   const page = renderSnapshotResults(data);
+  assert.ok(page.includes(`<section data-benchmark-series="${series}" data-benchmark-run="1-1">`));
   assert.match(page, /Map, 10,000 deletion records \| 1\.000 \| 12,345/);
   assert.match(page, /Earlier runs in this series/);
   assert.match(page, /Map, 10,000 deletion records \| 2\.000 \| 24,690/);

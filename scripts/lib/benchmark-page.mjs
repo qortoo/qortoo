@@ -61,9 +61,10 @@ export function renderSnapshotResults(data) {
     'One Rust SDK reader subscribes through in-process LocalConnectivity. Median sync time includes server snapshot creation and client restoration. The frame size is the complete encoded snapshot in bytes. Map cases both contain 10,000 live keys. Bitcode is used throughout, with Zstd1 enabled for Variable and Map.', ''];
   const formatBytes = new Intl.NumberFormat('en-US');
   const resultRow = result => `${text(snapshotWorkloads[result.scenario_id] ?? result.scenario_id)} | ${(result.rust.median / 1e6).toFixed(3)} | ${formatBytes.format(result.frame_bytes)}`;
-  for (const { suite, summary, entry, points } of series) {
+  for (const { seriesId, suite, summary, entry, points } of series) {
     const base = `https://github.com/${data.repository}/blob/${data.revision}`;
-    lines.push(`#### ${text(summary.environment.cpu)} · ${text(summary.environment.id ?? summary.environment.runner)} · ${suite.series_id.split('/').at(-1).slice(0, 8)}`, '',
+    lines.push(`<section data-benchmark-series="${seriesId}" data-benchmark-run="${entry.run_id}">`, '',
+      `#### ${text(summary.environment.cpu)} · ${text(summary.environment.id ?? summary.environment.runner)} · ${seriesId.split('/').at(-1).slice(0, 8)}`, '',
       `Measured on ${summary.completed_at_utc.slice(0, 10)} UTC with Rust SDK \`${summary.sources.rust.sha.slice(0, 7)}\`. [Run](${entry.run_url}) · [Summary](${base}/${entry.summary.path}) · [Raw samples](${base}/runs/${entry.run_id}/raw.tar.gz) · [Contract](https://github.com/${data.repository}/blob/${summary.harness_sha}/contracts/snapshot.json)`, '',
       '| Fixture | Median sync (ms) | Frame (B) |', '| --- | ---: | ---: |',
       ...suite.scenarios.map(result => `| ${resultRow(result)} |`), '');
@@ -79,6 +80,7 @@ export function renderSnapshotResults(data) {
       }
       lines.push('', '</details>', '');
     }
+    lines.push('</section>', '');
   }
   return lines.join('\n') + '\n';
 }
