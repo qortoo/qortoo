@@ -216,7 +216,7 @@ test('Variable retains all payloads as separate SDK lines on a shared run and re
   assert.throws(() => runAxis([...lines, conflicting]), /conflicting revisions/);
 });
 
-test('Map shows distinct Rust and Go series for each initial entry count', () => {
+test('Map shows a single mixed Put trace per SDK and size and hides the earlier separate workloads', () => {
   const data = collectBenchmarks(fixture().snapshot);
   const group = data.latest[0];
   group.seriesId = `official/map/${checksum}`;
@@ -225,12 +225,16 @@ test('Map shows distinct Rust and Go series for each initial entry count', () =>
     suite.series_id = group.seriesId;
     suite.suite_id = 'map';
     const scenario = suite.scenarios[0];
-    suite.scenarios = [1_000, 10_000, 100_000].map(initial_entries => ({
-      ...structuredClone(scenario), scenario_id: `Insert-${initial_entries}`, operation: 'Insert', initial_entries,
-    }));
+    suite.scenarios = ['Insert', 'Overwrite', 'Put'].flatMap(operation => [1_000, 10_000, 100_000].map(initial_entries => ({
+      ...structuredClone(scenario), scenario_id: `${operation}-${initial_entries}`, operation, initial_entries,
+    })));
   }
   group.suite = group.points[0].summary.suites[0];
-  const lines = makeLines(buildBenchmarkView(data, []).topics[0], 'Insert');
+  const [topic] = buildBenchmarkView(data, []).topics;
+  assert.deepEqual(topic.operations, ['Put']);
+  const lines = makeLines(topic, 'Put');
+  assert.equal(lines.length, 6);
+  assert.ok(lines.every(line => line.points.every(point => point.scenario.id.startsWith('Put-'))));
   assert.equal(new Set(lines.map(line => line.name)).size, 6);
   assert.deepEqual([...new Set(lines.map(line => line.initialEntries))], [1_000, 10_000, 100_000]);
   assert.equal(makeChartLines(lines).length, 6);
@@ -251,6 +255,42 @@ test('incompatible contracts render separate topics and workload links pin the m
   assert.ok(page.markdown.includes(`/blob/${revision}/harnesses/go/counter.go`));
   assert.ok(page.markdown.includes(`/blob/${revision}/contracts/counter.json`));
   assert.ok(codeLinks(data.repository, 'variable', 'e'.repeat(40)).Rust.endsWith(`/blob/${'e'.repeat(40)}/harnesses/rust/src/bin/variable.rs`));
+});
+
+test('the new workload layout connects only attested v1 points and keeps their original provenance', () => {
+  const data = collectBenchmarks(fixture({ amend(summary) {
+    const [suite] = summary.suites;
+    const [original] = suite.scenarios;
+    suite.scenarios.push({ ...original, scenario_id: 'SyncLocal' }, { ...original, scenario_id: 'BuildCounter' });
+  } }).snapshot);
+  const [legacy] = data.latest;
+  const current = structuredClone(legacy);
+  current.seriesId = `official/counter/${'e'.repeat(64)}`;
+  current.points = current.points.slice(0, 1);
+  current.entry.run_id = current.points[0].entry.run_id = '3-1';
+  const suite = current.points[0].summary.suites[0];
+  suite.contract_id = 'counter/v2';
+  suite.series_id = current.seriesId;
+  suite.series_definition.contract_sha256 = 'a'.repeat(64);
+  suite.scenarios = [
+    { ...suite.scenarios[0], previous_contract_sha256: checksum },
+    { ...suite.scenarios[0], scenario_id: 'ToJSON-MinInt64', output_bytes: 20 },
+  ];
+  current.suite = suite;
+  data.latest.push(current);
+
+  const [topic] = buildBenchmarkView(data, []).topics;
+  assert.deepEqual(topic.operations, ['IncreaseBy', 'ToJSON']);
+  const [rust] = makeChartLines(makeLines(topic, 'IncreaseBy'));
+  assert.deepEqual(rust.points.map(point => [point.run.id, point.group.conditions.contractId, point.latest]),
+    [['1-1', 'counter/v1', false], ['2-1', 'counter/v1', false], ['3-1', 'counter/v2', true]]);
+  const [json] = makeChartLines(makeLines(topic, 'ToJSON'));
+  assert.deepEqual(json.points.map(point => [point.run.id, point.scenario.outputBytes]), [['3-1', 20]]);
+  assert.match(renderBenchmarkPage(data, []).markdown, /contracts\/counter-v2.json/);
+
+  suite.scenarios[0].budget += 1;
+  const [changed] = buildBenchmarkView(data, []).topics;
+  assert.equal(makeChartLines(makeLines(changed, 'IncreaseBy')).length, 4);
 });
 
 test('different toolchain conditions cannot be combined in one series', () => {

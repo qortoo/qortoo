@@ -12,31 +12,49 @@ export const formatRate = value => new Intl.NumberFormat('en-US', { maximumFract
 export const compactRate = value => new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 }).format(value);
 export const formatDate = value => new Date(value).toISOString().slice(0, 19).replace('T', ' ') + ' UTC';
 export const shortDate = value => new Date(value).toISOString().slice(5, 16).replace('T', ' ').replace('-', '/');
-export const payloadLabel = payload => ({ '64B': '64 B', '1024B': '1 KiB', '16384B': '16 KiB' })[payload] ?? payload;
+export const payloadLabel = payload => ({ '64B': '64 B', '1024B': '1 KiB', '16384B': '16 KiB', '1MiB': '1 MiB' })[payload] ?? payload;
+const operationsBySuite = {
+  counter: ['IncreaseBy', 'GetValue', 'Transaction', 'ToJSON'],
+  variable: ['Set', 'Get', 'Transaction', 'ToJSON'],
+  map: ['Put', 'Get', 'Remove', 'Transaction', 'ToJSON'],
+};
+const retiredOperations = {
+  counter: ['SyncLocal', 'BuildCounter'],
+  variable: ['SyncLocal'],
+  map: ['Insert', 'Overwrite'],
+};
+
+function operationOf(suiteId, scenario) {
+  const operation = scenario.operation ?? scenario.scenario_id;
+  if (suiteId === 'counter' && operation.startsWith('ToJSON-')) return 'ToJSON';
+  return operation;
+}
+
 const cpuLabel = cpu => cpu.replace(/^AMD /, '').replace(/ \d+-Core Processor$/, '');
-/** @param {{ payload?: string, initialEntries?: number }} workload */
-export const workloadLabel = ({ payload, initialEntries }) => initialEntries === undefined ? payloadLabel(payload) : `${formatRate(initialEntries)} entries`;
+/** @param {{ payload?: string, initialEntries?: number, mode?: string }} workload */
+export function workloadLabel({ payload, initialEntries, mode }) {
+  const size = initialEntries === undefined ? payloadLabel(payload) : `${formatRate(initialEntries)} entries`;
+  return [mode, size].filter(Boolean).join(' · ');
+}
 
 /** @type {Record<string, string>} */
 export const operationDescriptions = {
   IncreaseBy: 'One counter increment through the public SDK API.',
   GetValue: 'One counter read through the public SDK API.',
-  BuildCounter: 'One counter construction and immediate release.',
   Set: 'One typed JSON write, including SDK serialization and previous-value handling.',
   Get: 'One typed JSON read, including SDK deserialization.',
   Transaction: 'One committed transaction containing ten writes. The whole transaction is one operation.',
-  SyncLocal: 'One write followed by a synchronous local sync. The whole pair is one operation.',
-  Insert: 'One typed JSON write to a new Map key.',
-  Overwrite: 'One typed JSON replacement of an existing Map entry.',
+  Put: 'One typed JSON write in a workload alternating new keys and replacements equally.',
+  ToJSON: 'One read of the local value through JSON byte output.',
   Remove: 'One Map deletion returning the previous value.',
 };
 
-export function codeLinks(repository, suiteId, harnessSha) {
+export function codeLinks(repository, suiteId, harnessSha, contractId = `${suiteId}/v1`) {
   const base = `https://github.com/${repository}/blob/${harnessSha}`;
   return ['counter', 'variable', 'map'].includes(suiteId) ? {
     Rust: `${base}/harnesses/rust/src/bin/${suiteId}.rs`,
     Go: `${base}/harnesses/go/${suiteId}.go`,
-    Contract: `${base}/contracts/${suiteId}.json`,
+    Contract: `${base}/contracts/${suiteId}${contractId === `${suiteId}/v2` ? '-v2' : ''}.json`,
   } : { Harness: `https://github.com/${repository}/tree/${harnessSha}` };
 }
 
@@ -48,18 +66,25 @@ export function buildBenchmarkView(data, docSources) {
     if (suite.suite_id === 'snapshot') continue;
     if (suite.metric.unit !== 'ns/op' || suite.metric.direction !== 'smaller') throw new Error('Benchmark presentation: unsupported metric');
     const definition = suite.series_definition;
-    // Different workload contracts or protocols must never share a chart axis.
-    const key = JSON.stringify([suite.suite_id, definition.contract_sha256, definition.protocol]);
+    // A v2 summary can attest that specific workloads retain their v1 conditions.
+    const previous = suite.scenarios.find(s => s.previous_contract_sha256)?.previous_contract_sha256;
+    const key = JSON.stringify([suite.suite_id, previous ?? definition.contract_sha256, definition.protocol]);
     if (!topics.has(key)) topics.set(key, { id: `${suite.suite_id}-${topics.size}`, suiteId: suite.suite_id, groups: [], operations: [] });
     const topic = topics.get(key);
     const runs = series.points.map(point => {
       const measured = point.summary.suites.find(s => s.series_id === series.seriesId);
       const time = Date.parse(point.summary.completed_at_utc);
       if (!Number.isFinite(time)) throw new Error('Benchmark presentation: invalid measurement time');
-      const scenarios = measured.scenarios.map(s => {
+      const scenarios = measured.scenarios.flatMap(s => {
+        const operation = operationOf(suite.suite_id, s);
+        if (retiredOperations[suite.suite_id]?.includes(operation)) return [];
         for (const sdk of ['rust', 'go']) toRate(s[sdk].median);
-        return { id: s.scenario_id, operation: s.operation ?? s.scenario_id, ...(s.payload ? { payload: s.payload } : {}),
-          ...(s.initial_entries !== undefined ? { initialEntries: s.initial_entries } : {}), budget: s.budget, rust: s.rust, go: s.go };
+        const mode = s.scenario_id === 'ToJSON-Ordinary' ? 'Ordinary integer'
+          : s.scenario_id === 'ToJSON-MinInt64' ? 'Minimum int64' : undefined;
+        return [{ id: s.scenario_id, operation, mode, ...(s.payload ? { payload: s.payload } : {}),
+          ...(s.initial_entries !== undefined ? { initialEntries: s.initial_entries } : {}),
+          previousContractSha: s.previous_contract_sha256, outputBytes: s.output_bytes,
+          budget: s.budget, rust: s.rust, go: s.go }];
       });
       return { id: point.entry.run_id, url: point.summary.run_url, time, sources: point.summary.sources,
         harnessSha: point.summary.harness_sha, summaryPath: point.entry.summary.path, scenarios };
@@ -71,17 +96,23 @@ export function buildBenchmarkView(data, docSources) {
       conditions: { rustc: definition.rustc, go: definition.go, profile: definition.build_profile, features: definition.rust_features,
         contractId: suite.contract_id, contractSha: definition.contract_sha256, protocol: definition.protocol } });
     for (const scenario of suite.scenarios) {
-      const operation = scenario.operation ?? scenario.scenario_id;
-      if (!topic.operations.includes(operation)) topic.operations.push(operation);
+      const operation = operationOf(suite.suite_id, scenario);
+      if (!retiredOperations[suite.suite_id]?.includes(operation) && !topic.operations.includes(operation)) topic.operations.push(operation);
     }
   }
   for (const topic of topics.values()) {
     topic.groups.sort((a, b) => new Set(b.runs.map(r => r.id)).size - new Set(a.runs.map(r => r.id)).size
       || b.runs.find(r => r.id === b.currentRunId).time - a.runs.find(r => r.id === a.currentRunId).time || a.id.localeCompare(b.id));
     for (const group of topic.groups) if (topic.groups.filter(g => g.label === group.label).length > 1) group.label += ` / ${group.id.split('/').at(-1).slice(0, 12)}`;
+    const ordered = operationsBySuite[topic.suiteId] ?? [];
+    const position = operation => ordered.includes(operation) ? ordered.indexOf(operation) : ordered.length;
+    topic.operations.sort((a, b) => position(a) - position(b) || a.localeCompare(b));
     for (const operation of topic.operations) runAxis(makeLines(topic, operation));
   }
-  return { repository: data.repository, revision: data.revision, topics: [...topics.values()].sort((a, b) => a.suiteId.localeCompare(b.suiteId) || a.id.localeCompare(b.id)) };
+  return { repository: data.repository, revision: data.revision, topics: [...topics.values()].filter(topic => topic.operations.length).sort((a, b) => {
+    const order = Object.keys(operationsBySuite);
+    return order.indexOf(a.suiteId) - order.indexOf(b.suiteId) || a.id.localeCompare(b.id);
+  }) };
 }
 
 /** @param {BenchmarkTopic} topic @returns {BenchmarkLine[]} */
@@ -96,7 +127,7 @@ export function makeLines(topic, operation) {
         const measured = run.scenarios.find(s => s.id === scenario.id);
         return measured ? [{ name, sdk, rate: toRate(measured[sdk].median), stats: measured[sdk], scenario: measured, run, group, latest: run.id === group.currentRunId }] : [];
       });
-      return { id: `${group.id}/${sdk}/${scenario.id}`, name, sdk, payload: scenario.payload, initialEntries: scenario.initialEntries, payloadIndex, environmentIndex,
+      return { id: `${group.id}/${sdk}/${scenario.id}`, name, sdk, payload: scenario.payload, initialEntries: scenario.initialEntries, mode: scenario.mode, payloadIndex, environmentIndex,
         runCount: new Set(group.runs.map(r => r.id)).size, points };
     }));
   });
@@ -109,8 +140,11 @@ export function makeChartLines(lines) {
   for (const line of lines) {
     const { group, scenario, run } = line.points[0];
     // Dependency revisions may change along a trend; original points retain their series and sources.
-    const environmentKey = JSON.stringify([Object.entries(group.environment).sort(), Object.entries(group.conditions).sort(),
-      run.sources.rust.repository, run.sources.go.repository]);
+    const { contractId, contractSha, ...conditions } = group.conditions;
+    const predecessor = scenario.previousContractSha;
+    const comparisonContract = predecessor ? [contractId.replace(/\/v2$/, '/v1'), predecessor] : [contractId, contractSha];
+    const environmentKey = JSON.stringify([Object.entries(group.environment).sort(), Object.entries(conditions).sort(),
+      run.sources.rust.repository, run.sources.go.repository, comparisonContract]);
     if (!environments.has(environmentKey)) environments.set(environmentKey, environments.size);
     const key = JSON.stringify([environmentKey, line.sdk, scenario.id, line.payload, line.initialEntries, scenario.budget]);
     if (!trends.has(key)) {
@@ -121,6 +155,11 @@ export function makeChartLines(lines) {
     trends.get(key).points.push(...line.points);
   }
   const result = [...trends.values()];
+  for (const line of result) {
+    if (line.points.some(point => point.scenario.previousContractSha)) {
+      line.points = line.points.map(point => point.latest && !point.scenario.previousContractSha ? { ...point, latest: false } : point);
+    }
+  }
   return result.map(line => ({ ...line, runCount: new Set(line.points.map(point => point.run.id)).size,
     name: result.filter(other => other.name === line.name).length > 1
       ? `${line.name} / ${line.points[0].group.id.split('/').at(-1).slice(0, 12)}` : line.name }));

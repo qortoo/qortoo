@@ -21,17 +21,20 @@ The public Performance page must reference the same data commit.
 
 ## Reading results
 
-Counter and Variable each offer operation tabs. Variable compares its serialized
-JSON payload sizes in one chart. All environments are enabled initially;
+The SDK sections are ordered Counter, Variable, and Map. Variable compares its
+serialized JSON payload sizes in one chart. Map Put alternates inserts and
+overwrites equally within each round. The previous insert-only and
+overwrite-only measurements remain in the raw bundles. All environments are enabled initially;
 individual lines can be toggled in the legend. Environments are ordered by
 retained official run count, then latest eligible measurement date and series ID. CPU, OS,
-toolchain, build settings, SDK path, and payload retain separate lines. Different
-workload contracts or measurement protocols render separate charts.
+toolchain, build settings, SDK path, and payload retain separate lines. Changes in measurement protocol or workload conditions keep trends separate.
 
 Chart lines connect matching environments and workloads across missing runs and
-dependency revisions. Every point retains its original experiment series,
-statistics, and source links. Current-value tables and measurement selectors
-remain separate by original series.
+dependency revisions. A v2 result can identify an equivalent v1 workload. In
+that case the chart and measurement selector include both versions on one line,
+and the table prefers the v2 result for that line. Every point retains its
+original contract, series, and source links. Retired synchronization and
+construction cases remain in the published raw bundles.
 Current-value tables are collapsed initially. Each summary shows the row count;
 expand it to view all results and inspect a measurement.
 
@@ -49,10 +52,10 @@ Hover previews a point, and clicking retains its details. Keyboard controls and
 measurement selectors provide the same information without hovering. Tabs support
 arrow keys, Home, and End. Charts follow the document theme and container size.
 
-Diamonds mark publisher-selected current results for each original experiment
-series, so a connected line can contain multiple diamonds. SDK ancestry selects the
+Diamonds mark current eligible results. A line can contain several diamonds
+when dependencies vary within its active contract. SDK ancestry selects the
 current result; run completion order does not override that choice. Descriptions
-link to the most measured environment's current Rust/Go workload code and contract,
+link to the selected Rust/Go workload code and contract,
 pinned to its measured harness commit. Individual measurement details retain
 their own pinned code links, raw samples, execution logs, source commits, and
 conditions. Hosted-runner variation means small differences alone are not proof

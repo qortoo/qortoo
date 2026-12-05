@@ -18,7 +18,7 @@ export function PerformanceTopicClient({ topic, repository, revision }: { topic:
   const chartLines = useMemo(() => makeChartLines(lines), [lines]);
   const runs = useMemo(() => runAxis(lines), [lines]);
   const selected = useMemo(() => Object.fromEntries(chartLines.map(line => [line.name, visibility[line.name] ?? true])), [chartLines, visibility]);
-  const inspectLine = lines.find(line => line.id === inspectLineId) ?? lines[0];
+  const inspectLine = chartLines.find(line => line.id === inspectLineId) ?? chartLines[0];
   const inspection = inspectLine.points.find(p => p.run.id === inspectRunId) ?? inspectLine.points.find(p => p.latest)!;
   const panelId = `${topic.id}-panel`;
 
@@ -40,8 +40,10 @@ export function PerformanceTopicClient({ topic, repository, revision }: { topic:
     activate(topic.operations[next]);
   }
 
-  const workloadColumn = topic.suiteId === 'map' ? 'Initial entries' : lines.some(line => line.payload) ? 'Payload' : undefined;
-  const resultLines = lines.filter(line => line.sdk === 'rust');
+  const workloadColumn = topic.suiteId === 'map' ? 'Initial entries'
+    : lines.some(line => line.payload) ? 'Payload' : lines.some(line => line.mode) ? 'Value' : undefined;
+  const currentPoints = new Set(chartLines.flatMap(line => line.points.filter(point => point.latest)));
+  const resultLines = lines.filter(line => line.sdk === 'rust' && line.points.some(point => currentPoints.has(point)));
   return <div className="performance">
     <div className="performance-tabs" role="tablist" aria-label={`${topic.suiteId} operations`}>
       {topic.operations.map((value, index) => <button key={value} type="button" role="tab" id={`${topic.id}-tab-${index}`}
@@ -52,9 +54,9 @@ export function PerformanceTopicClient({ topic, repository, revision }: { topic:
       <div className="performance-chart-card">
         <div className="performance-chart-top"><strong>{operationDescriptions[operation] ?? operation}{workloadColumn && ` Compare by ${workloadColumn.toLowerCase()}.`}</strong><span>op/sec · higher is better<br />Run order · UTC labels</span></div>
         <p className="performance-note">All environments are shown by default. Toggle individual lines in the legend. Use the range slider to read dense date and revision labels.</p>
-        <p className="performance-note">Lines connect measurements with matching environment, toolchain, build settings, and workload across gaps and dependency revisions. Tables and details retain the original experiment series.</p>
+        <p className="performance-note">Lines connect measurements with matching environment, toolchain, build settings, and workload across contract and dependency revisions. Each point retains its original series.</p>
         <PerformanceChart lines={chartLines} runs={runs} selected={selected} onPoint={setPoint} onVisibility={setVisibility} />
-        <div className="performance-chart-hint"><span>Hover for a preview; click for details. R = Rust SHA · G = Go SHA.</span><span>◆ Current result per original series · solid Rust / dashed Go</span></div>
+        <div className="performance-chart-hint"><span>Hover for a preview; click for details. R = Rust SHA · G = Go SHA.</span><span>◆ Current eligible result · solid Rust / dashed Go</span></div>
       </div>
       <details className="performance-results">
         <summary><strong>Current eligible results</strong> <span>({resultLines.length} rows)</span></summary>
@@ -83,9 +85,9 @@ export function PerformanceTopicClient({ topic, repository, revision }: { topic:
         <div className="performance-visibility">{chartLines.map(line => <label key={line.id}><input type="checkbox" checked={selected[line.name]} onChange={event => setVisibility(previous => ({ ...previous, [line.name]: event.target.checked }))} />{line.name}</label>)}</div>
         <div className="performance-inspection">
           <label>Environment / SDK{workloadColumn && ` / ${workloadColumn.toLowerCase()}`}<select aria-label={`${topic.id} measurement line`} value={inspectLine.id} onChange={event => {
-            const line = lines.find(line => line.id === event.target.value)!;
+            const line = chartLines.find(line => line.id === event.target.value)!;
             setInspectLineId(line.id); setInspectRunId(''); setPoint(line.points.find(p => p.latest));
-          }}>{lines.map(line => <option key={line.id} value={line.id}>{line.name}</option>)}</select></label>
+          }}>{chartLines.map(line => <option key={line.id} value={line.id}>{line.name}</option>)}</select></label>
           <label>Measurement<select aria-label={`${topic.id} measurement run`} value={inspection.run.id} onChange={event => {
             setInspectRunId(event.target.value); setPoint(inspectLine.points.find(p => p.run.id === event.target.value));
           }}>{inspectLine.points.map(p => <option key={p.run.id} value={p.run.id}>{formatDate(p.run.time)} · {p.run.id}{p.latest ? ' · current' : ''}</option>)}</select></label>
@@ -97,6 +99,7 @@ export function PerformanceTopicClient({ topic, repository, revision }: { topic:
         <p>{point.scenario.id} · {formatDate(point.run.time)} · {point.latest ? 'Current eligible result' : 'Historical measurement'}</p>
         <dl>
           <dt>Original latency</dt><dd>{number(point.stats.median)} ns/op median · {number(point.stats.stddev)} ns/op stddev</dd>
+          {point.scenario.outputBytes !== undefined && <><dt>JSON output</dt><dd>{number(point.scenario.outputBytes)} bytes</dd></>}
           <dt>Sampling</dt><dd>{point.stats.count} measured round means; warmup excluded · {number(point.scenario.budget)} operations per round</dd>
           {Object.entries(point.group.environment).map(([key, value]) => <div className="performance-condition" key={key}><dt>{key}</dt><dd>{value}</dd></div>)}
           <dt>Toolchain</dt><dd>{point.group.conditions.rustc} · {point.group.conditions.go}</dd>
@@ -110,7 +113,7 @@ export function PerformanceTopicClient({ topic, repository, revision }: { topic:
         <div className="performance-links">{(['rust', 'go'] as const).map(sdk => <a key={sdk} href={`${point.run.sources[sdk].repository.replace(/\.git$/, '')}/commit/${point.run.sources[sdk].sha}`}>{sdk === 'rust' ? 'Rust' : 'Go'} {point.run.sources[sdk].sha.slice(0, 7)}</a>)}
           <a href={point.run.url}>Execution</a><a href={`https://github.com/${repository}/raw/${revision}/${point.run.summaryPath}`}>Summary</a><a href={`https://github.com/${repository}/raw/${revision}/runs/${point.run.id}/raw.tar.gz`}>Raw samples</a>
         </div>
-        <p className="performance-code-links">Measured benchmark code: {Object.entries(codeLinks(repository, topic.suiteId, point.run.harnessSha)).map(([label, url]) => <a key={label} href={url}>{label === 'Contract' ? 'Measurement contract' : `${label} workload`}</a>)}</p>
+        <p className="performance-code-links">Measured benchmark code: {Object.entries(codeLinks(repository, topic.suiteId, point.run.harnessSha, point.group.conditions.contractId)).map(([label, url]) => <a key={label} href={url}>{label === 'Contract' ? 'Measurement contract' : `${label} workload`}</a>)}</p>
       </section>}
     </div>
   </div>;

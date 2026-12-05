@@ -74,6 +74,13 @@ export function collectBenchmarks(snapshot) {
         if (snapshot) {
           require(Number.isSafeInteger(scenario.frame_bytes) && scenario.frame_bytes > 24 && scenario.rust?.median > 0 && scenario.go === undefined, 'invalid snapshot result');
         }
+        if (scenario.previous_contract_sha256 !== undefined) {
+          require(!snapshot && suite.contract_id === `${suite.suite_id}/v2` && hash.test(scenario.previous_contract_sha256)
+            && scenario.previous_contract_sha256 !== suite.series_definition.contract_sha256, 'invalid predecessor contract');
+        }
+        if (scenario.output_bytes !== undefined) {
+          require(Number.isSafeInteger(scenario.output_bytes) && scenario.output_bytes > 0, 'invalid JSON output size');
+        }
         for (const id of snapshot ? ['rust'] : ['rust', 'go']) {
           const stats = scenario[id];
           require(typeof scenario.scenario_id === 'string' && stats?.count === 10 && ['median', 'mean', 'min', 'max', 'stddev', 'p95'].every(k => Number.isFinite(stats[k]) && stats[k] >= 0), 'invalid full measurement');
