@@ -56,7 +56,7 @@ export function PerformanceTopicClient({ topic, repository, revision }: { topic:
         <p className="performance-note">All environments are shown by default. Toggle individual lines in the legend. Use the range slider to read dense date and revision labels.</p>
         <p className="performance-note">Lines connect measurements with matching environment, toolchain, build settings, and workload across contract and dependency revisions. Each point retains its original series.</p>
         <PerformanceChart lines={chartLines} runs={runs} selected={selected} onPoint={setPoint} onVisibility={setVisibility} />
-        <div className="performance-chart-hint"><span>Hover for a preview; click for details. R = Rust SHA · G = Go SHA.</span><span>◆ Current eligible result · solid Rust / dashed Go</span></div>
+        <div className="performance-chart-hint"><span>Hover for a preview; click for details. R = Rust SHA · G = Go SHA.</span><span>■ Rust · ● Go · Larger points show current eligible results</span></div>
       </div>
       <details className="performance-results">
         <summary><strong>Current eligible results</strong> <span>({resultLines.length} rows)</span></summary>
