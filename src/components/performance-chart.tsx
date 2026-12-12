@@ -4,12 +4,12 @@ import { useEffect, useRef, useState } from 'react';
 import { useTheme } from 'next-themes';
 import { init, use, type EChartsType, type EChartsCoreOption } from 'echarts/core';
 import { LineChart } from 'echarts/charts';
-import { AriaComponent, DataZoomComponent, GridComponent, LegendComponent, MarkPointComponent, TooltipComponent } from 'echarts/components';
+import { AriaComponent, DataZoomComponent, GridComponent, LegendComponent, TooltipComponent } from 'echarts/components';
 import { SVGRenderer } from 'echarts/renderers';
 import { compactRate, escapeHtml as h, formatDate, formatRate, shortDate } from '@/lib/benchmark-view.mjs';
 import type { BenchmarkLine, BenchmarkPoint, BenchmarkRun } from '@/lib/benchmark-types';
 
-use([LineChart, AriaComponent, DataZoomComponent, GridComponent, LegendComponent, MarkPointComponent, TooltipComponent, SVGRenderer]);
+use([LineChart, AriaComponent, DataZoomComponent, GridComponent, LegendComponent, TooltipComponent, SVGRenderer]);
 
 export default function PerformanceChart({ lines, runs, selected, onPoint, onVisibility }: {
   lines: BenchmarkLine[]; runs: BenchmarkRun[]; selected: Record<string, boolean>;
@@ -67,13 +67,14 @@ export default function PerformanceChart({ lines, runs, selected, onPoint, onVis
       series: lines.map(line => {
         const points = new Map(line.points.map(point => [point.run.id, point]));
         return { id: line.id, name: line.name, type: 'line',
-          data: runs.map(run => { const point = points.get(run.id); return { value: [run.id, point?.rate ?? null], point }; }),
-          connectNulls: true, showSymbol: true, showAllSymbol: true, symbol: line.sdk === 'rust' ? 'circle' : 'triangle', symbolSize: 7,
+          data: runs.map(run => {
+            const point = points.get(run.id);
+            return { value: [run.id, point?.rate ?? null], point, symbolSize: point?.latest ? 9 : 6 };
+          }),
+          connectNulls: true, showSymbol: true, showAllSymbol: true, symbol: line.sdk === 'rust' ? 'rect' : 'circle',
           lineStyle: { width: 2, type: line.sdk === 'rust' ? 'solid' : 'dashed' },
           itemStyle: { color: palette[(line.environmentIndex * (hasVariants ? 3 : 1) + line.payloadIndex) % palette.length] },
-          emphasis: { focus: 'series', scale: 1.5 },
-          markPoint: { symbol: 'diamond', symbolSize: 13, label: { show: false },
-            data: line.points.filter(point => point.latest).map(point => ({ coord: [point.run.id, point.rate], point })) } };
+          emphasis: { focus: 'series', scale: 1.5 } };
       }),
     };
     try {
