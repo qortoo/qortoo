@@ -3,6 +3,7 @@ import { buildBenchmarkView, codeLinks } from '../../src/lib/benchmark-view.mjs'
 const text = value => String(value).replace(/[&<>"'{}|`\[\]\\*_]/g, c => `&#${c.charCodeAt(0)};`).replace(/[\r\n]/g, ' ');
 
 const suiteDescriptions = {
+  list: 'List benchmarks measure local SDK calls. Position workloads start with 4,096 elements and process 256 elements at the front, middle or end. Each Many call handles 16 elements and counts as one operation. ToJSON in List v2 exports the whole array and varies the length or the encoded size of each value.',
   counter: 'Local Counter operations and JSON output.',
   variable: 'Typed JSON operations by serialized payload size.',
   map: 'Map operations by initial entry count. Put alternates inserts and overwrites in equal proportion.',

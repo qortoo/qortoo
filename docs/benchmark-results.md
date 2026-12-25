@@ -21,13 +21,15 @@ The public Performance page must reference the same data commit.
 
 ## Reading results
 
-The SDK sections are ordered Counter, Variable, and Map. Variable compares its
+The SDK sections are ordered Counter, Variable, Map and List. Variable compares its
 serialized JSON payload sizes in one chart. Map Put alternates inserts and
 overwrites equally within each round. The previous insert-only and
 overwrite-only measurements remain in the raw bundles. All environments are enabled initially;
 individual lines can be toggled in the legend. Environments are ordered by
 retained official run count, then latest eligible measurement date and series ID. CPU, OS,
 toolchain, build settings, SDK path, and payload retain separate lines. Changes in measurement protocol or workload conditions keep trends separate.
+
+List labels distinguish Front, Middle and End for each single or batched operation. List v2 ToJSON labels include both the array length and the encoded size of each element. Each combination has its own visibility toggle and measurement details. The current results table uses the same labels.
 
 Chart lines connect matching environments and workloads across missing runs and
 dependency revisions. A v2 result can identify an equivalent v1 workload. In

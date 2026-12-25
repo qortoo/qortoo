@@ -2,7 +2,7 @@
 
 import dynamic from 'next/dynamic';
 import { useMemo, useState, type KeyboardEvent } from 'react';
-import { codeLinks, formatDate, formatRate, makeChartLines, makeLines, operationDescriptions, runAxis, workloadLabel } from '@/lib/benchmark-view.mjs';
+import { codeLinks, formatDate, formatRate, makeChartLines, makeLines, operationDescription, runAxis, workloadLabel } from '@/lib/benchmark-view.mjs';
 import type { BenchmarkPoint, BenchmarkTopic } from '@/lib/benchmark-types';
 
 const PerformanceChart = dynamic(() => import('./performance-chart'), { ssr: false, loading: () => <p role="status">Loading interactive chart…</p> });
@@ -40,7 +40,9 @@ export function PerformanceTopicClient({ topic, repository, revision }: { topic:
     activate(topic.operations[next]);
   }
 
-  const workloadColumn = topic.suiteId === 'map' ? 'Initial entries'
+  const workloadColumn = topic.suiteId === 'list' && operation === 'ToJSON' ? 'Length and value size'
+    : topic.suiteId === 'list' ? 'Position'
+    : topic.suiteId === 'map' ? 'Initial entries'
     : lines.some(line => line.payload) ? 'Payload' : lines.some(line => line.mode) ? 'Value' : undefined;
   const currentPoints = new Set(chartLines.flatMap(line => line.points.filter(point => point.latest)));
   const resultLines = lines.filter(line => line.sdk === 'rust' && line.points.some(point => currentPoints.has(point)));
@@ -52,7 +54,7 @@ export function PerformanceTopicClient({ topic, repository, revision }: { topic:
     </div>
     <div id={panelId} role="tabpanel" aria-labelledby={`${topic.id}-tab-${topic.operations.indexOf(operation)}`} tabIndex={0}>
       <div className="performance-chart-card">
-        <div className="performance-chart-top"><strong>{operationDescriptions[operation] ?? operation}{workloadColumn && ` Compare by ${workloadColumn.toLowerCase()}.`}</strong><span>op/sec · higher is better<br />Run order · UTC labels</span></div>
+        <div className="performance-chart-top"><strong>{operationDescription(topic.suiteId, operation)}{workloadColumn && ` Compare by ${workloadColumn.toLowerCase()}.`}</strong><span>op/sec · higher is better<br />Run order · UTC labels</span></div>
         <p className="performance-note">All environments are shown by default. Toggle individual lines in the legend. Use the range slider to read dense date and revision labels.</p>
         <p className="performance-note">Lines connect measurements with matching environment, toolchain, build settings, and workload across contract and dependency revisions. Each point retains its original series.</p>
         <PerformanceChart lines={chartLines} runs={runs} selected={selected} onPoint={setPoint} onVisibility={setVisibility} />
