@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { collectBenchmarks, digest, benchmarkProvenance } from '../scripts/lib/benchmark-sources.mjs';
 import { renderBenchmarkPage, renderSnapshotResults } from '../scripts/lib/benchmark-page.mjs';
-import { buildBenchmarkView, codeLinks, escapeHtml, makeChartLines, makeLines, runAxis, shortDate, toRate } from '../src/lib/benchmark-view.mjs';
+import { buildBenchmarkView, codeLinks, escapeHtml, makeChartLines, makeLines, operationDescription, runAxis, shortDate, toRate } from '../src/lib/benchmark-view.mjs';
 import { verifyBuild } from '../scripts/lib/docs-automation.mjs';
 import { gitSnapshot } from '../scripts/lib/benchmark-sources.mjs';
 import { execFileSync } from 'node:child_process';
@@ -328,4 +328,56 @@ test('fixed Git snapshot and refresh retry stay stable despite branch and worktr
     assert.deepEqual(renderBenchmarkPage(retried, []), renderBenchmarkPage(initial, []));
     assert.deepEqual(collectBenchmarks(snapshot), initial);
   } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test('List keeps positions distinct for single and batch calls without changing typed Get', () => {
+  const data = collectBenchmarks(fixture().snapshot);
+  const group = data.latest[0];
+  group.seriesId = `official/list/${checksum}`;
+  const operations = ['Insert', 'InsertMany', 'Get', 'GetMany', 'Update', 'UpdateMany', 'Delete', 'DeleteMany'];
+  for (const { summary } of group.points) {
+    const suite = summary.suites[0];
+    suite.series_id = group.seriesId;
+    suite.suite_id = 'list';
+    suite.contract_id = 'list/v1';
+    suite.scenarios = operations.toReversed().flatMap(operation => ['front', 'middle', 'end'].map(position => ({
+      ...suite.scenarios[0], operation, scenario_id: `${operation}-${position}`, budget: operation.endsWith('Many') ? 16 : 256,
+    })));
+  }
+  group.suite = group.points[0].summary.suites[0];
+  const topic = buildBenchmarkView(data, []).topics[0];
+  assert.deepEqual(topic.operations, operations);
+  for (const operation of operations) {
+    const lines = makeChartLines(makeLines(topic, operation));
+    assert.equal(lines.length, 6);
+    assert.equal(new Set(lines.map(line => line.name)).size, 6);
+    assert.deepEqual(lines.filter(line => line.sdk === 'rust').map(line => line.mode), ['Front', 'Middle', 'End']);
+    if (operation.endsWith('Many')) assert.match(operationDescription('list', operation), /16 elements in one call/);
+  }
+  assert.match(operationDescription('list', 'Get'), /without decoding/);
+  assert.match(operationDescription('map', 'Get'), /including SDK deserialization/);
+  const { markdown } = renderBenchmarkPage(data, []);
+  assert.match(markdown, /local SDK calls/);
+  assert.match(markdown, /contracts\/list.json/);
+  assert.match(markdown, /harnesses\/go\/list.go/);
+  assert.match(markdown, /harnesses\/rust\/src\/bin\/list.rs/);
+});
+
+test('List ToJSON distinguishes both dimensions without position labels', () => {
+  const data = collectBenchmarks(fixture().snapshot);
+  const group = data.latest[0];
+  for (const { summary } of group.points) {
+    const suite = summary.suites[0];
+    suite.suite_id = 'list';
+    suite.contract_id = 'list/v2';
+    suite.scenarios = [[256, '64B'], [256, '1024B'], [256, '16384B'], [1000, '64B'], [10000, '64B'], [100000, '64B']].map(([n, size]) => ({
+      ...suite.scenarios[0], operation: 'ToJSON', scenario_id: `ToJSON-${n}-${size}`, payload: size, initial_entries: n,
+    }));
+  }
+  group.suite = group.points[0].summary.suites[0];
+  const lines = makeChartLines(makeLines(buildBenchmarkView(data, []).topics[0], 'ToJSON'));
+  assert.equal(new Set(lines.map(line => line.name)).size, 12);
+  assert.ok(lines.every(line => !line.mode));
+  assert.ok(lines.some(line => line.name.includes('256 entries · 1 KiB')));
+  assert.match(renderBenchmarkPage(data, []).markdown, /contracts\/list-v2.json/);
 });

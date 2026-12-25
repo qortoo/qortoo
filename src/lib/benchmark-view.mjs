@@ -17,6 +17,7 @@ const operationsBySuite = {
   counter: ['IncreaseBy', 'GetValue', 'Transaction', 'ToJSON'],
   variable: ['Set', 'Get', 'Transaction', 'ToJSON'],
   map: ['Put', 'Get', 'Remove', 'Transaction', 'ToJSON'],
+  list: ['Insert', 'InsertMany', 'Get', 'GetMany', 'Update', 'UpdateMany', 'Delete', 'DeleteMany', 'ToJSON'],
 };
 const retiredOperations = {
   counter: ['SyncLocal', 'BuildCounter'],
@@ -33,12 +34,12 @@ function operationOf(suiteId, scenario) {
 const cpuLabel = cpu => cpu.replace(/^AMD /, '').replace(/ \d+-Core Processor$/, '');
 /** @param {{ payload?: string, initialEntries?: number, mode?: string }} workload */
 export function workloadLabel({ payload, initialEntries, mode }) {
-  const size = initialEntries === undefined ? payloadLabel(payload) : `${formatRate(initialEntries)} entries`;
-  return [mode, size].filter(Boolean).join(' · ');
+  const size = initialEntries === undefined ? undefined : `${formatRate(initialEntries)} entries`;
+  return [mode, size, payloadLabel(payload)].filter(Boolean).join(' · ');
 }
 
 /** @type {Record<string, string>} */
-export const operationDescriptions = {
+const operationDescriptions = {
   IncreaseBy: 'One counter increment through the public SDK API.',
   GetValue: 'One counter read through the public SDK API.',
   Set: 'One typed JSON write, including SDK serialization and previous-value handling.',
@@ -49,9 +50,36 @@ export const operationDescriptions = {
   Remove: 'One Map deletion returning the previous value.',
 };
 
+const listDescriptions = {
+  ToJSON: 'Export the whole visible List as JSON bytes.',
+  Insert: 'Insert one element.',
+  InsertMany: 'Insert 16 elements in one call.',
+  Get: 'Read one element without decoding the returned JSON.',
+  GetMany: 'Read 16 elements in one call without decoding the returned JSON.',
+  Update: 'Replace one element and collect its previous value.',
+  UpdateMany: 'Replace 16 elements in one call and collect their previous values.',
+  Delete: 'Remove one element and collect its value.',
+  DeleteMany: 'Remove 16 elements in one call and collect their values.',
+};
+
+export function operationDescription(suiteId, operation) {
+  const descriptions = suiteId === 'list' ? listDescriptions : operationDescriptions;
+  return descriptions[operation] ?? operation;
+}
+
+function scenarioMode(suiteId, id) {
+  if (suiteId === 'list' && !id.startsWith('ToJSON-')) {
+    // Position workloads encode the position in the scenario ID.
+    const position = id.split('-').at(-1);
+    return { front: 'Front', middle: 'Middle', end: 'End' }[position] ?? id;
+  }
+  if (id === 'ToJSON-Ordinary') return 'Ordinary integer';
+  if (id === 'ToJSON-MinInt64') return 'Minimum int64';
+}
+
 export function codeLinks(repository, suiteId, harnessSha, contractId = `${suiteId}/v1`) {
   const base = `https://github.com/${repository}/blob/${harnessSha}`;
-  return ['counter', 'variable', 'map'].includes(suiteId) ? {
+  return Object.hasOwn(operationsBySuite, suiteId) ? {
     Rust: `${base}/harnesses/rust/src/bin/${suiteId}.rs`,
     Go: `${base}/harnesses/go/${suiteId}.go`,
     Contract: `${base}/contracts/${suiteId}${contractId === `${suiteId}/v2` ? '-v2' : ''}.json`,
@@ -79,8 +107,7 @@ export function buildBenchmarkView(data, docSources) {
         const operation = operationOf(suite.suite_id, s);
         if (retiredOperations[suite.suite_id]?.includes(operation)) return [];
         for (const sdk of ['rust', 'go']) toRate(s[sdk].median);
-        const mode = s.scenario_id === 'ToJSON-Ordinary' ? 'Ordinary integer'
-          : s.scenario_id === 'ToJSON-MinInt64' ? 'Minimum int64' : undefined;
+        const mode = scenarioMode(suite.suite_id, s.scenario_id);
         return [{ id: s.scenario_id, operation, mode, ...(s.payload ? { payload: s.payload } : {}),
           ...(s.initial_entries !== undefined ? { initialEntries: s.initial_entries } : {}),
           previousContractSha: s.previous_contract_sha256, outputBytes: s.output_bytes,
