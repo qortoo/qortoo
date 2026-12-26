@@ -92,7 +92,7 @@ export function buildBenchmarkView(data, docSources) {
   const topics = new Map();
   for (const series of data.latest) {
     const { suite, summary, entry } = series;
-    if (suite.suite_id === 'snapshot') continue;
+    if (suite.suite_id === 'snapshot' || suite.suite_id === 'list-apply') continue;
     if (suite.metric.unit !== 'ns/op' || suite.metric.direction !== 'smaller') throw new Error('Benchmark presentation: unsupported metric');
     const definition = suite.series_definition;
     // A v2 summary can attest that specific workloads retain their v1 conditions.

@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { buildBenchmarkView, codeLinks } from '../../src/lib/benchmark-view.mjs';
+import { buildBenchmarkView, codeLinks, toRate } from '../../src/lib/benchmark-view.mjs';
 
 const text = value => String(value).replace(/[&<>"'{}|`\[\]\\*_]/g, c => `&#${c.charCodeAt(0)};`).replace(/[\r\n]/g, ' ');
 
@@ -26,7 +26,8 @@ export function renderBenchmarkPage(data, docSources) {
     const request = data.requests.filter(r => r.component === id).sort((a, b) => Number(b.attempt.split('-')[0]) - Number(a.attempt.split('-')[0]) || Number(b.attempt.split('-')[1]) - Number(a.attempt.split('-')[1]))[0];
     lines.push(request ? `| ${id} | ${text(request.sha.slice(0, 7))} | ${text(request.status)} | [Run](${request.runUrl}) |` : `| ${id} | — | No registered measurement | — |`);
   }
-  if (!view.topics.length) lines.push('', '## Results', '', 'No official measurements are available. PR candidates, smoke runs, and dirty local runs are excluded.');
+  const remote = data.latest.filter(({ suite }) => suite.suite_id === 'list-apply');
+  if (!view.topics.length && !remote.length) lines.push('', '## Results', '', 'No official measurements are available. PR candidates, smoke runs, and dirty local runs are excluded.');
   const suites = new Set(view.topics.map(t => t.suiteId));
   suites.add('list');
   for (const suiteId of suites) {
@@ -54,6 +55,15 @@ export function renderBenchmarkPage(data, docSources) {
       lines.push(`<PerformanceTopic topicId="${topic.id}" />`, '');
     }
     if (collection) lines.push('</CollectionPerformance>', '');
+  }
+
+  if (remote.length) {
+    const format = new Intl.NumberFormat('en-US', { maximumFractionDigits: 1 });
+    lines.push('### Official List Remote Apply', '',
+      'Rust applies one decoded operation per transaction. Each round processes 256 elements in groups of 1 or 16. Rates count transactions per second and exclude transport, decoding and garbage collection. The Local / Remote study above uses separate exploratory runs.', '',
+      'Seed counts the original elements. ConcurrentInsert skips an additional live prefix of the same size. TombstoneInsert skips that prefix after deletion. WinningUpdate and LosingUpdate target previously updated elements. ConcurrentDelete repeats a deletion before reclamation.', '');
+    appendRustResults(lines, data, remote, ['Case', 'Seed', 'Width', 'Rust op/sec'],
+      row => `${text(row.operation)} | ${format.format(row.seed_size)} | ${row.width} | ${format.format(toRate(row.rust.median))}`);
   }
 
   if (docSources.find(source => source.id === 'rust')?.files?.some(file => file.path === 'docs/operation-complexity.md')) {
@@ -84,17 +94,24 @@ export function renderSnapshotResults(data) {
     'One Rust SDK reader subscribes through in-process LocalConnectivity. Median sync time includes server snapshot creation and client restoration. The frame size is the complete encoded snapshot in bytes. Map cases both contain 10,000 live keys. Bitcode is used throughout, with Zstd1 enabled for Variable and Map.', ''];
   const formatBytes = new Intl.NumberFormat('en-US');
   const resultRow = result => `${text(snapshotWorkloads[result.scenario_id] ?? result.scenario_id)} | ${(result.rust.median / 1e6).toFixed(3)} | ${formatBytes.format(result.frame_bytes)}`;
+  appendRustResults(lines, data, series, ['Fixture', 'Median sync (ms)', 'Frame (B)'], resultRow);
+  return lines.join('\n') + '\n';
+}
+
+function appendRustResults(lines, data, series, columns, resultRow) {
+  const header = columns.join(' | ');
+  const alignment = columns.map((_, i) => i ? '---:' : '---').join(' | ');
   for (const { seriesId, suite, summary, entry, points } of series) {
     const base = `https://github.com/${data.repository}/blob/${data.revision}`;
     lines.push(`<section data-benchmark-series="${seriesId}" data-benchmark-run="${entry.run_id}">`, '',
       `#### ${text(summary.environment.cpu)} · ${text(summary.environment.id ?? summary.environment.runner)} · ${seriesId.split('/').at(-1).slice(0, 8)}`, '',
-      `Measured on ${summary.completed_at_utc.slice(0, 10)} UTC with Rust SDK \`${summary.sources.rust.sha.slice(0, 7)}\`. [Run](${entry.run_url}) · [Summary](${base}/${entry.summary.path}) · [Raw samples](${base}/runs/${entry.run_id}/raw.tar.gz) · [Contract](https://github.com/${data.repository}/blob/${summary.harness_sha}/contracts/snapshot.json)`, '',
-      '| Fixture | Median sync (ms) | Frame (B) |', '| --- | ---: | ---: |',
+      `Measured on ${summary.completed_at_utc.slice(0, 10)} UTC with Rust SDK \`${summary.sources.rust.sha.slice(0, 7)}\`. [Run](${entry.run_url}) · [Summary](${base}/${entry.summary.path}) · [Raw samples](${base}/runs/${entry.run_id}/raw.tar.gz) · [Contract](https://github.com/${data.repository}/blob/${summary.harness_sha}/contracts/${suite.suite_id}.json)`, '',
+      `| ${header} |`, `| ${alignment} |`,
       ...suite.scenarios.map(result => `| ${resultRow(result)} |`), '');
     const history = points.filter(point => point.entry.run_id !== entry.run_id).toReversed();
     if (history.length) {
       lines.push('<details>', '<summary>Earlier runs in this series</summary>', '',
-        '| Run | Rust SDK | Fixture | Median sync (ms) | Frame (B) |', '| --- | --- | --- | ---: | ---: |');
+        `| Run | Rust SDK | ${header} |`, `| --- | --- | ${alignment} |`);
       for (const point of history) {
         const previous = point.summary.suites.find(item => item.series_id === suite.series_id);
         for (const result of previous.scenarios) {
@@ -105,5 +122,4 @@ export function renderSnapshotResults(data) {
     }
     lines.push('</section>', '');
   }
-  return lines.join('\n') + '\n';
 }
