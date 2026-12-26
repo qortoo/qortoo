@@ -24,9 +24,7 @@ The public Performance page must reference the same data commit.
 The SDK sections are ordered Counter, Variable, Map and List. Variable compares its
 serialized JSON payload sizes in one chart. Map Put alternates inserts and
 overwrites equally within each round. The previous insert-only and
-overwrite-only measurements remain in the raw bundles. All environments are enabled initially;
-individual lines can be toggled in the legend. Environments are ordered by
-retained official run count, then latest eligible measurement date and series ID. CPU, OS,
+overwrite-only measurements remain in the raw bundles. Analysis and Trend default to the environment with the most recently completed eligible measurement for the selected operation. Choose an environment to narrow the chart, current results and measurement history, then use Focus to isolate one line. Changing operations resets the selection. All environments remains available in Trend. The minimum signed integer is an optional boundary case for Counter ToJSON. Environment menus list the newest eligible measurements first. CPU, OS,
 toolchain, build settings, SDK path, and payload retain separate lines. Changes in measurement protocol or workload conditions keep trends separate.
 
 List labels distinguish Front, Middle and End for each single or batched operation. List v2 ToJSON labels include both the array length and the encoded size of each element. Each combination has its own visibility toggle and measurement details. The current results table uses the same labels.
@@ -74,6 +72,18 @@ Interactive chart inputs are derived from the verified build snapshot under
 client component; it does not fetch live GitHub data. ECharts is loaded when the
 chart renders, using only the required chart, interaction, and SVG modules.
 Current-value tables and source links are included in the static export.
+
+## Collection studies
+
+Analysis and Trend use official runs only. Analysis compares Rust and Go under the same conditions. Trend can show a single series in op/sec or ns/op. Its change percentage compares the last two runs in that series. A single result establishes a baseline.
+
+Native comparison measures local calls on the Rust SDK and HashMap or Vec. Relative throughput is 100 times the native median latency divided by the SDK median latency. A result of 50% means the SDK processed half as many operations per second. The List SDK study measures the first call after setup in a fresh process for non-JSON operations. The JSON study times whole-array serialization and varies the number of deleted entries at a fixed live size.
+
+In `site-content/performance/collection-samples.json`, each array contains ten round totals in nanoseconds. Divide by `calls` before taking the median. For Native, first is Qortoo and second is the standard collection. For the SDK study, first is Rust and second is Go. The non-JSON native probe is in `native.rs`.
+
+Local / Remote compares position-based edits and decoded changes in the same Rust build. In `list-remote.json`, localRoundNs and roundNs hold local and remote totals respectively. Divide each by 128 before computing the median. A batch counts as one operation. Timing excludes transaction handling and sync. Concurrent insertion scans apply only to Remote. The two longest scans require an explicit selection. All exploratory measurements stay outside official results and trends.
+
+To reproduce the study, use a disposable checkout of the Rust revision recorded in `list-remote.json`. Place `list-probe.rs` beside `src/datatypes/crdts/tests/list_crdt.rs`, then append `#[path = "list-probe.rs"] mod probe;` to that test file. Run `cargo +1.97.1 test --release --locked --features observability --lib paired_complexity_probe -- --nocapture --test-threads=1`. The last field in each `pair` record holds the remote total in nanoseconds. Get has no remote samples.
 
 ## Refresh and retry
 

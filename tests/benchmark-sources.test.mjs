@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { collectBenchmarks, digest, benchmarkProvenance } from '../scripts/lib/benchmark-sources.mjs';
 import { renderBenchmarkPage, renderSnapshotResults } from '../scripts/lib/benchmark-page.mjs';
-import { buildBenchmarkView, codeLinks, escapeHtml, makeChartLines, makeLines, operationDescription, runAxis, shortDate, toRate } from '../src/lib/benchmark-view.mjs';
+import { currentByDate, trendEnvironments, buildBenchmarkView, codeLinks, escapeHtml, makeChartLines, makeLines, operationDescription, runAxis, shortDate, toRate } from '../src/lib/benchmark-view.mjs';
 import { verifyBuild } from '../scripts/lib/docs-automation.mjs';
 import { gitSnapshot } from '../scripts/lib/benchmark-sources.mjs';
 import { execFileSync } from 'node:child_process';
@@ -357,6 +357,7 @@ test('List keeps positions distinct for single and batch calls without changing 
   assert.match(operationDescription('list', 'Get'), /without decoding/);
   assert.match(operationDescription('map', 'Get'), /including SDK deserialization/);
   const { markdown } = renderBenchmarkPage(data, []);
+  assert.match(markdown, /<CollectionPerformance suite="list">[\s\S]*<PerformanceTopic topicId="list-0" \/>[\s\S]*<\/CollectionPerformance>/);
   assert.match(markdown, /local SDK calls/);
   assert.match(markdown, /contracts\/list.json/);
   assert.match(markdown, /harnesses\/go\/list.go/);
@@ -380,4 +381,35 @@ test('List ToJSON distinguishes both dimensions without position labels', () => 
   assert.ok(lines.every(line => !line.mode));
   assert.ok(lines.some(line => line.name.includes('256 entries · 1 KiB')));
   assert.match(renderBenchmarkPage(data, []).markdown, /contracts\/list-v2.json/);
+});
+
+test('Performance explains complexity even before List results arrive and links only to included SDK docs', () => {
+  const data = collectBenchmarks(fixture().snapshot);
+  const sources = [{ id: 'rust', files: [{ path: 'docs/operation-complexity.md' }] }];
+  const { markdown, assets } = renderBenchmarkPage(data, sources);
+  assert.doesNotMatch(markdown, /## Operation complexity/);
+  assert.match(markdown, /### List complexity[\s\S]*<CollectionPerformance suite="list"/);
+  assert.match(markdown, /\(\/docs\/rust\/operation-complexity\/\)/);
+  const [local, remote] = markdown.split('### Applying a remote List change');
+  assert.match(local, /Insert, InsertMany \| O\(B log/);
+  assert.match(remote, /Insert \| O\(S \+ B log/);
+  assert.match(remote, /stress case/);
+  const legacy = renderBenchmarkPage(data, [{ id: 'rust', files: [] }]);
+  assert.doesNotMatch(legacy.markdown, /\/docs\/rust\/operation-complexity/);
+  assert.deepEqual(legacy.assets, assets);
+});
+
+test('trend menus prefer the newest eligible environment without displaying series IDs', () => {
+  const topic = buildBenchmarkView(collectBenchmarks(fixture().snapshot), []).topics[0];
+  const second = structuredClone(topic.groups[0]);
+  second.id = 'official/counter/second';
+  second.environment.cpu = 'AMD New CPU';
+  second.runs.forEach(r => { r.time += 1000000000; });
+  topic.groups.push(second);
+  const chart = makeChartLines(makeLines(topic, 'IncreaseBy'));
+  assert.deepEqual(trendEnvironments(chart), [{ id: '1', label: 'New CPU' }, { id: '0', label: 'test CPU' }]);
+  const points = chart.flatMap(line => line.points);
+  assert.equal(currentByDate(points)[0].group, second);
+  points.filter(p => !p.latest).forEach(p => { p.run.time += 2000000000; });
+  assert.ok(currentByDate(points).every(p => p.latest));
 });

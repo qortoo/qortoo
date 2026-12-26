@@ -1,5 +1,6 @@
 import site from '../../site.config.json';
 import type { ComponentProps } from 'react';
+import { CollectionPerformance } from './collection-performance';
 import { Mermaid } from './mermaid';
 import { PushPullExplorer } from './push-pull-explorer';
 import { PerformanceOverview, PerformanceTopic } from './performance';
@@ -23,6 +24,7 @@ export function getMDXComponents(components?: MDXComponents) {
     ...defaultMdxComponents,
     Mermaid,
     PushPullExplorer,
+    CollectionPerformance,
     PerformanceTopic,
     PerformanceOverview,
     a: DocumentLink,

@@ -1,3 +1,4 @@
+/** @typedef {import('./benchmark-types').BenchmarkPoint} BenchmarkPoint */
 /** @typedef {import('./benchmark-types').BenchmarkView} BenchmarkView */
 /** @typedef {import('./benchmark-types').BenchmarkTopic} BenchmarkTopic */
 /** @typedef {import('./benchmark-types').BenchmarkLine} BenchmarkLine */
@@ -31,7 +32,7 @@ function operationOf(suiteId, scenario) {
   return operation;
 }
 
-const cpuLabel = cpu => cpu.replace(/^AMD /, '').replace(/ \d+-Core Processor$/, '');
+export const cpuLabel = cpu => cpu.replace(/^AMD /, '').replace(/ \d+-Core Processor$/, '');
 /** @param {{ payload?: string, initialEntries?: number, mode?: string }} workload */
 export function workloadLabel({ payload, initialEntries, mode }) {
   const size = initialEntries === undefined ? undefined : `${formatRate(initialEntries)} entries`;
@@ -189,7 +190,7 @@ export function makeChartLines(lines) {
   }
   return result.map(line => ({ ...line, runCount: new Set(line.points.map(point => point.run.id)).size,
     name: result.filter(other => other.name === line.name).length > 1
-      ? `${line.name} / ${line.points[0].group.id.split('/').at(-1).slice(0, 12)}` : line.name }));
+      ? `${line.name} / ${line.environmentIndex + 1} · ${line.points[0].scenario.budget} calls` : line.name }));
 }
 
 /** @param {BenchmarkLine[]} lines @returns {import('./benchmark-types').BenchmarkRun[]} */
@@ -204,4 +205,23 @@ export function runAxis(lines) {
     const [ai, aa] = a.id.split('-').map(BigInt), [bi, ba] = b.id.split('-').map(BigInt);
     return ai < bi ? -1 : ai > bi ? 1 : aa < ba ? -1 : aa > ba ? 1 : 0;
   });
+}
+
+/** @param {BenchmarkPoint[]} points */
+export function currentByDate(points) {
+  return points.filter(p => p.latest).sort((a, b) => b.run.time - a.run.time || b.run.id.localeCompare(a.run.id, 'en', { numeric: true }));
+}
+
+/** @param {BenchmarkLine[]} lines */
+export function trendEnvironments(lines) {
+  const latest = new Map();
+  for (const line of lines) {
+    const point = currentByDate(line.points)[0];
+    const id = String(line.environmentIndex);
+    if (!latest.has(id) || latest.get(id).run.time < point.run.time) latest.set(id, point);
+  }
+  const options = [...latest].map(([id, p]) => ({ id, cpu: cpuLabel(p.group.environment.cpu), time: p.run.time }));
+  return options.sort((a, b) => b.time - a.time).map(({ id, cpu }) => ({
+    id, label: options.some(o => o.id !== id && o.cpu === cpu) ? `${cpu} / ${Number(id) + 1}` : cpu,
+  }));
 }
