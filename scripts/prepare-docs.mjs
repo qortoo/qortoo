@@ -88,14 +88,15 @@ manifest.benchmarks = benchmarkProvenance(benchmarkData);
 const expectedBenchmarks = manifest.automation?.inputs.benchmarks;
 if (expectedBenchmarks && (expectedBenchmarks.revision !== manifest.benchmarks.revision || expectedBenchmarks.indexSha256 !== manifest.benchmarks.indexSha256)) throw new Error('Benchmark snapshot differs from resolved inputs');
 const performance = renderBenchmarkPage(benchmarkData, manifest.sources);
-const snapshotStudy = path.join(root, 'site-content/performance');
-const snapshotMarkdown = await readFile(path.join(snapshotStudy, 'snapshot.md'), 'utf8');
+const performanceDir = path.join(root, 'site-content/performance');
+const snapshotMarkdown = await readFile(path.join(performanceDir, 'snapshot.md'), 'utf8');
 await writeFile(path.join(content, 'performance.mdx'),
   performance.markdown + '\n## Snapshot\n\n' + renderSnapshotResults(benchmarkData) + snapshotMarkdown);
 await mkdir(path.join(generated, 'benchmarks'), { recursive: true });
 for (const asset of performance.assets) await writeFile(path.join(generated, asset.file), asset.content);
-const snapshotBundle = 'snapshot-2026-12-05.zip';
-await cp(path.join(snapshotStudy, snapshotBundle), path.join(generated, 'benchmarks', snapshotBundle));
+for (const file of ['snapshot-2026-12-05.zip', 'list-remote.json', 'list-probe.rs', 'collection-samples.json', 'native.rs']) {
+  await cp(path.join(performanceDir, file), path.join(generated, 'benchmarks', file));
+}
 await writeFile(path.join(generated, 'benchmarks.json'), json(manifest.benchmarks));
 await writeFile(path.join(generated, 'sources.json'), json(manifest));
 console.log(json({ mode: manifest.mode, sources: manifest.sources.map(({ files, ...s }) => ({ ...s, documents: files.length })), assets: manifest.assets.length }));

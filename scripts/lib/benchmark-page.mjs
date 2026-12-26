@@ -1,19 +1,24 @@
+import { readFileSync } from 'node:fs';
 import { buildBenchmarkView, codeLinks } from '../../src/lib/benchmark-view.mjs';
 
 const text = value => String(value).replace(/[&<>"'{}|`\[\]\\*_]/g, c => `&#${c.charCodeAt(0)};`).replace(/[\r\n]/g, ' ');
 
 const suiteDescriptions = {
-  list: 'List benchmarks measure local SDK calls. Position workloads start with 4,096 elements and process 256 elements at the front, middle or end. Each Many call handles 16 elements and counts as one operation. ToJSON in List v2 exports the whole array and varies the length or the encoded size of each value.',
   counter: 'Local Counter operations and JSON output.',
   variable: 'Typed JSON operations by serialized payload size.',
+  list: 'These benchmarks measure local SDK calls. Each position workload starts with 4,096 elements and processes 256 elements at the front, middle or end. One operation is one SDK call. A Many call handles 16 elements, so multiply its op/sec by 16 to get elements per second. Timing includes collecting returned values. It excludes decoding those values, syncing replicas and applying remote changes. List v2 adds ToJSON workloads that vary the array length or encoded value size and time the entire array through JSON byte output.',
   map: 'Map operations by initial entry count. Put alternates inserts and overwrites in equal proportion.',
 };
+
+const complexity = Object.fromEntries(Object.keys(suiteDescriptions).map(id =>
+  [id, readFileSync(new URL(`../../site-content/performance/${id}.md`, import.meta.url), 'utf8').trimEnd()]));
 
 export function renderBenchmarkPage(data, docSources) {
   const view = buildBenchmarkView(data, docSources);
   const lines = ['---', 'title: Performance', 'description: Explore Rust and Go SDK performance across operations, revisions, and environments.', '---',
-    'These benchmarks measure public SDK calls, including serialization, FFI, and runtime work. Server and network performance are excluded.', '',
-    '**Higher op/sec is better.** Rates are converted from measured latency medians. All environments are shown by default; use the legend to toggle individual lines.', '',
+    'The SDK charts measure public calls, including serialization, FFI and runtime work. The [Local / Remote study](#list-remote) compares position-based edits and decoded changes in Rust. Both exclude network time.', '',
+    '**Higher op/sec is better.** Rates are converted from measured latency medians. Analysis compares current values in one environment. Trend shows retained runs.', '',
+    'Each type starts with Rust complexity estimates. They exclude lock waits, tracing, callbacks and sync. Measurements illustrate scaling but cannot prove bounds. Transactions add the cost of each call and a commit linear in the number of writes.', '',
     `Data snapshot: [${data.revision.slice(0, 7)}](https://github.com/${data.repository}/tree/${data.revision}).`, '', '<PerformanceOverview />', '', '## SDK main request status', '',
     'Latest registered main requests are separate from measured results. Failed, incompatible, or cancelled requests retain previous successful results and their measurement dates.', '',
     '| SDK | Requested revision | Status | Execution |', '| --- | --- | --- | --- |'];
@@ -22,10 +27,22 @@ export function renderBenchmarkPage(data, docSources) {
     lines.push(request ? `| ${id} | ${text(request.sha.slice(0, 7))} | ${text(request.status)} | [Run](${request.runUrl}) |` : `| ${id} | — | No registered measurement | — |`);
   }
   if (!view.topics.length) lines.push('', '## Results', '', 'No official measurements are available. PR candidates, smoke runs, and dirty local runs are excluded.');
-  for (const suiteId of [...new Set(view.topics.map(t => t.suiteId))]) {
+  const suites = new Set(view.topics.map(t => t.suiteId));
+  suites.add('list');
+  for (const suiteId of suites) {
     const topics = view.topics.filter(t => t.suiteId === suiteId);
     const title = suiteId.charAt(0).toUpperCase() + suiteId.slice(1);
-    lines.push('', `## ${text(title)}`, '', suiteDescriptions[suiteId] ?? '', '');
+    lines.push('', `## ${text(title)}`, '');
+    lines.push(complexity[suiteId] ?? '', '');
+    const collection = suiteId === 'list' || suiteId === 'map';
+    if (collection) {
+      if (!topics.length) {
+        lines.push('<CollectionPerformance suite="list" />', '');
+        continue;
+      }
+      lines.push(`<CollectionPerformance suite="${suiteId}">`, '');
+    }
+    lines.push(suiteDescriptions[suiteId] ?? '', '');
     for (const topic of topics) {
       const group = topic.groups.find(g => g.conditions.contractId === `${suiteId}/v2`) ?? topic.groups[0];
       const current = group.runs.find(r => r.id === group.currentRunId);
@@ -36,6 +53,11 @@ export function renderBenchmarkPage(data, docSources) {
       if (differences.length) lines.push(`**Revision difference:** Some measured SDK revisions differ from the documentation in this build. Each result identifies its measured Rust and Go commits.`, '');
       lines.push(`<PerformanceTopic topicId="${topic.id}" />`, '');
     }
+    if (collection) lines.push('</CollectionPerformance>', '');
+  }
+
+  if (docSources.find(source => source.id === 'rust')?.files?.some(file => file.path === 'docs/operation-complexity.md')) {
+    lines.push('See the [Rust operation complexity guide](/docs/rust/operation-complexity/) for assumptions, JSON conversion, garbage collection and snapshots.', '');
   }
   lines.push('## How to read these results', '',
     '- **Rates:** op/sec = 1,000,000,000 / latency median in ns/op, computed before rounding. This is not a concurrent-load capacity test or a median of per-round throughput values.',

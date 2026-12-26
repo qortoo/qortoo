@@ -209,3 +209,25 @@ html > body[data-scroll-locked] { margin-right: 0 !important; --removed-body-scr
   .performance-detail { padding: 13px; }
   .performance-detail dl { grid-template-columns: 85px minmax(0, 1fr); }
 }
+
+.list-performance { scroll-margin-top: 9rem; }
+.performance-tabs button[aria-pressed=true] {
+  background: var(--color-fd-muted); color: var(--color-fd-primary); font-weight: 600;
+}
+.remote-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; font-size: .75rem; }
+.remote-controls select { margin-left: 6px; }
+.remote-stress { display: block; font-size: .7rem; margin: 10px 0; }
+.performance .remote-bar {
+  display: grid; width: 100%; grid-template-columns: 4em 1fr 7em; gap: 10px; align-items: center;
+  font-size: .75rem; font-variant-numeric: tabular-nums; text-align: right;
+  margin: 4px 0; padding: 12px 6px; border-color: transparent; background: transparent;
+}
+.remote-track { background: var(--color-fd-muted); height: 14px; border-radius: 3px; }
+.remote-track span { display: block; background: #517c94; border-radius: inherit; height: 100%; }
+.dark .remote-track span { background: #83b5d2; }
+.comparison-bars > div { padding: .6rem 0; border-top: 1px solid var(--color-fd-border); font-size: .8rem; }
+.comparison-bars .remote-bar { grid-template-columns: 5em minmax(0,1fr) 8em; padding: .35rem 0; }
+.comparison-bars .remote-track { position: relative; }
+.comparison-bars .remote-track i { position: absolute; top: -3px; bottom: -3px; border-left: 2px dashed currentColor; }
+.comparison-bars small { display: block; color: var(--color-fd-muted-foreground); }
+.remote-controls label, .remote-controls select { max-width: 100%; }
