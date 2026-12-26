@@ -66,6 +66,12 @@ export function collectBenchmarks(snapshot) {
       require(['smaller', 'bigger'].includes(suite.metric?.direction) && typeof suite.metric.unit === 'string', 'invalid metric');
       require(Array.isArray(suite.scenarios) && suite.scenarios.length > 0, 'missing scenarios');
       const snapshot = suite.suite_id === 'snapshot';
+      const remote = suite.suite_id === 'list-apply';
+      if (remote) {
+        require(suite.contract_id === 'list-apply/v1' && suite.metric.unit === 'ns/op' && suite.metric.direction === 'smaller', 'invalid remote apply metric');
+        require(equal(Object.keys(suite.series_definition.suite.implementations ?? {}), ['rust']), 'invalid remote apply implementations');
+        require(new Set(suite.scenarios.map(s => s.scenario_id)).size === 32 && suite.scenarios.length === 32, 'incomplete remote apply results');
+      }
       if (snapshot) {
         require(suite.metric.unit === 'ns/sync' && suite.metric.direction === 'smaller', 'invalid snapshot metric');
         require(equal(Object.keys(suite.series_definition.suite.implementations ?? {}), ['rust']), 'invalid snapshot implementations');
@@ -74,6 +80,12 @@ export function collectBenchmarks(snapshot) {
         if (snapshot) {
           require(Number.isSafeInteger(scenario.frame_bytes) && scenario.frame_bytes > 24 && scenario.rust?.median > 0 && scenario.go === undefined, 'invalid snapshot result');
         }
+        if (remote) {
+          const { operation, seed_size, width, budget } = scenario;
+          require(['Insert', 'ConcurrentInsert', 'TombstoneInsert', 'Update', 'WinningUpdate', 'LosingUpdate', 'Delete', 'ConcurrentDelete'].includes(operation)
+            && [4096, 16384].includes(seed_size) && [1, 16].includes(width) && budget === 256 / width
+            && scenario.scenario_id === `${operation}-${seed_size}-${width}` && scenario.rust?.median > 0 && scenario.go === undefined, 'invalid remote apply result');
+        }
         if (scenario.previous_contract_sha256 !== undefined) {
           require(!snapshot && suite.contract_id === `${suite.suite_id}/v2` && hash.test(scenario.previous_contract_sha256)
             && scenario.previous_contract_sha256 !== suite.series_definition.contract_sha256, 'invalid predecessor contract');
@@ -81,7 +93,7 @@ export function collectBenchmarks(snapshot) {
         if (scenario.output_bytes !== undefined) {
           require(Number.isSafeInteger(scenario.output_bytes) && scenario.output_bytes > 0, 'invalid JSON output size');
         }
-        for (const id of snapshot ? ['rust'] : ['rust', 'go']) {
+        for (const id of snapshot || remote ? ['rust'] : ['rust', 'go']) {
           const stats = scenario[id];
           require(typeof scenario.scenario_id === 'string' && stats?.count === 10 && ['median', 'mean', 'min', 'max', 'stddev', 'p95'].every(k => Number.isFinite(stats[k]) && stats[k] >= 0), 'invalid full measurement');
         }

@@ -413,3 +413,34 @@ test('trend menus prefer the newest eligible environment without displaying seri
   points.filter(p => !p.latest).forEach(p => { p.run.time += 2000000000; });
   assert.ok(currentByDate(points).every(p => p.latest));
 });
+
+test('official List remote apply retains Rust-only throughput and rejects incomplete or mixed data', () => {
+  const series = `official/list-apply/${checksum}`;
+  function source(change = () => {}) {
+    return fixture({ series, amend(summary, n) {
+      const [suite] = summary.suites;
+      Object.assign(suite, { suite_id: 'list-apply', series_id: series, contract_id: 'list-apply/v1' });
+      suite.series_definition.suite = { id: 'list-apply', metric: suite.metric, implementations: { rust: {} } };
+      const [{ rust }] = suite.scenarios;
+      suite.scenarios = [];
+      for (const operation of ['Insert', 'ConcurrentInsert', 'TombstoneInsert', 'Update', 'WinningUpdate', 'LosingUpdate', 'Delete', 'ConcurrentDelete']) {
+        for (const seed_size of [4096, 16384]) for (const width of [1, 16]) {
+          suite.scenarios.push({ scenario_id: `${operation}-${seed_size}-${width}`, operation, seed_size, width,
+            budget: 256 / width, rust: { ...rust, median: n * 1000 } });
+        }
+      }
+      change(suite);
+    } }).snapshot;
+  }
+  const data = collectBenchmarks(source());
+  assert.equal(buildBenchmarkView(data, []).topics.length, 0);
+  const { markdown } = renderBenchmarkPage(data, []);
+  assert.match(markdown, /Official List Remote Apply/);
+  assert.match(markdown, /Insert \| 4,096 \| 1 \| 1,000,000/);
+  assert.match(markdown, /ConcurrentDelete \| 16,384 \| 16 \| 500,000/);
+  assert.match(markdown, /contracts\/list-apply.json/);
+  assert.doesNotMatch(markdown, /No official measurements/);
+  assert.throws(() => collectBenchmarks(source(s => s.scenarios.pop())), /incomplete remote apply/);
+  assert.throws(() => collectBenchmarks(source(s => { s.scenarios[0].go = {}; })), /invalid remote apply/);
+  assert.throws(() => collectBenchmarks(source(s => { s.scenarios[0].budget = 16; })), /invalid remote apply/);
+});
